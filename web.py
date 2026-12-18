@@ -34,7 +34,10 @@ from forensics.report import MODULE_TITLES, _section_html, _summary
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("TRACELEDGER_SECRET", os.urandom(16).hex())
-app.config["CASES_ROOT"] = os.path.abspath("cases")
+_default_cases = "/tmp/cases" if os.environ.get("VERCEL") else "cases"
+app.config["CASES_ROOT"] = os.path.abspath(
+    os.environ.get("TRACELEDGER_CASES", _default_cases)
+)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 ** 3  # 2 GB uploads
 CASE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 FAILED_LOGIN_DELAY = 1.0  # seconds; slows down password guessing
