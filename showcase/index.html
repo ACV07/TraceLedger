@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TraceLedger Ghost Ledger Case</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE work, minimal: a typed case file, quiet and exact
+   IDEA the examiner's case file: evidence register, findings, chain-of-custody sheet
+   PICTURE the incident timeline at true time with a broken axis
+   COLOUR white, ink, greys; red only marks a finding
+   TYPE Inter throughout, Plex Mono for hashes and offsets
+   LAYOUT headline + figures across the top, timeline with key events beside; sections divided by hairlines; phones stack */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111111);--ink:light-dark(#111111,#ececec);--mute:light-dark(#6b6b6b,#9a9a9a);--red:light-dark(#d1221a,#ff5a50);--slate:light-dark(#8a8a8a,#7a7a7a);--panel:light-dark(#f6f6f6,#1a1a1a);--rule:light-dark(#e6e6e6,#2a2a2a);--ok:light-dark(#6b6b6b,#9a9a9a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-weight:500;letter-spacing:-.025em;line-height:1.1;text-wrap:balance;margin:0}
+h1{font-size:clamp(28px,4vw,44px);max-width:26ch}
+h2{font-size:clamp(21px,2.4vw,26px);margin-bottom:10px}
+h3{font-size:15px;font-weight:600;margin:24px 0 8px}
+p{margin:0 0 12px;max-width:70ch}
+.band{padding:clamp(36px,5vw,72px) max(5vw,16px);border-top:1px solid var(--rule)}
+header.band{border-top:0}
+.wrap{max-width:1240px;margin:0 auto}
+.alt{background:transparent}
+.tab{display:block;color:var(--mute);font-size:14px;margin-bottom:14px}
+.lede{color:var(--mute);font-size:17px;margin-top:12px}
+.mono,code{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13.5px}
+code{overflow-wrap:anywhere}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:0;margin:32px 0 12px;border-top:1px solid var(--ink)}
+.figs div{padding:14px 14px 14px 0}
+.figs b{display:block;font:500 clamp(26px,3vw,34px)/1.1 Inter,sans-serif;letter-spacing:-.02em}
+.figs .hot b{color:var(--ink)}
+.figs span{font-size:14px;color:var(--mute)}
+.tl{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:28px;margin-top:18px}
+.fig{position:relative;min-height:330px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Inter,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+ol.keys{margin:0;padding:0;list-style:none;counter-reset:k}
+ol.keys li{display:grid;grid-template-columns:26px 1fr;gap:8px;padding:9px 0;border-bottom:1px solid var(--rule);font-size:15px}
+ol.keys li i{font-style:normal;font-size:13px;font-weight:600;color:var(--mute);padding-top:1px}
+ol.keys li.b i{color:var(--mute)}
+ol.keys small{display:block;color:var(--mute);font-size:13px}
+nav.scroll{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);display:flex;gap:4px;overflow-x:auto;padding:6px max(5vw,16px)}
+nav.scroll a{flex:none;color:var(--mute);text-decoration:none;font-size:14px;padding:10px 12px}
+nav.scroll a:hover,nav.scroll a:focus-visible{color:var(--ink);outline:none;text-decoration:underline}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:500;font-size:13px;color:var(--mute);border-bottom:1px solid var(--ink);white-space:nowrap}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bad td{color:var(--red)}
+.tag{display:inline;font-size:13px;white-space:nowrap;color:var(--mute)}
+.tag.r{color:var(--red);font-weight:600}.tag.g{color:var(--mute)}.tag.s{color:var(--ink);font-weight:600}
+.strip{display:flex;height:36px;margin:12px 0 6px}
+.strip div{height:100%;display:grid;place-items:center;font-size:12px;color:#fff;overflow:hidden;white-space:nowrap}
+.legend{font-size:13px;color:var(--mute)}
+.disk{position:relative;height:36px;margin:14px 0 4px;background:var(--panel)}
+.disk div{position:absolute;top:0;bottom:0;background:var(--ink);color:var(--bg);font-size:12px;display:grid;place-items:center;min-width:28px;border-left:1px solid var(--bg)}
+
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+.bars div.row{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 2.5em;gap:10px;align-items:center;padding:5px 0;font-size:14px}
+.bars .bar{height:6px;background:var(--slate)}
+.bars .bar.r{background:var(--red)}
+.alert{border-left:2px solid var(--red);padding:4px 0 4px 14px;margin:14px 0;font-size:15px}
+.alert.m{border-color:var(--rule)}
+.alert b{margin-right:6px}
+.card{border-top:1px solid var(--rule);padding:14px 0;margin:0}
+.card dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:8px 0 0;font-size:14px}
+.card dt{color:var(--mute)}.card dd{margin:0;overflow-wrap:anywhere}
+button,.btn{font:500 15px Inter,sans-serif;min-height:44px;padding:0 16px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;border-radius:2px}
+button.q{background:transparent;color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+select,input[type=text]{font:16px Inter,sans-serif;min-height:44px;padding:0 10px;border:1px solid var(--mute);background:var(--bg);color:var(--ink);border-radius:4px;max-width:100%}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.verdict{font-weight:500;padding:10px 0;border-top:1px solid var(--ink);margin:10px 0;color:var(--ink)}
+.verdict.x{border-color:var(--red);color:var(--red)}
+.chain td{font-size:13px}
+.chain tr.broken td{color:var(--red)}
+.drop{display:block;border:1px dashed var(--mute);padding:40px 20px;text-align:center;cursor:pointer;color:var(--mute)}
+.drop.on{border-color:var(--ink);color:var(--ink)}
+pre{background:var(--panel);padding:14px 16px;overflow-x:auto;font:13.5px/1.6 "IBM Plex Mono",monospace;margin:8px 0}
+.note{font-size:13px;color:var(--mute)}
+footer{}
+@media(max-width:860px){.tl,.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute);flex:none}.bars div.row{grid-template-columns:minmax(0,8em) minmax(0,1fr) 2.2em}}
+</style>
+</head>
+<body>
+<header class="band">
+<div class="wrap">
+<span class="tab">Case C001 · Operation Ghost Ledger</span>
+<h1>A server break-in at 01:03, then the finance ledger left the building that evening</h1>
+<p class="lede">What TraceLedger, the Digital Forensics Investigation Toolkit, found in one full scan of 12 evidence files. Every number and table on this page comes from that scan's <code>case.json</code>.</p>
+<div class="figs" id="figs"></div>
+<div class="tl">
+<div><div class="fig" id="tlfig" role="img" aria-label="Incident timeline: server log, browser and file events on 14 November 2026"></div>
+<p class="legend">Times in UTC, 14–15 Nov 2026. The axis is broken: about 18 quiet hours between the two windows are left out.</p></div>
+<ol class="keys" id="keys"></ol>
+</div>
+<p class="note">Fictitious demo case, generated by <code>samples/make_samples.py</code>. IP addresses are from documentation ranges.</p>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#evidence">Evidence</a><a href="#files">File checks</a><a href="#hidden">Hidden data</a><a href="#recovery">Recovery</a><a href="#browser">Browser</a><a href="#logs">Logs</a><a href="#custody">Chain of custody</a><a href="#try">Try a file</a><a href="#run">Run it</a>
+</nav>
+
+<section class="band" id="evidence"><div class="wrap">
+<h2>12 files went into evidence, each fixed by its hash</h2>
+<p>Every file is hashed (MD5, SHA-1 and SHA-256 in one pass) when it is registered. Any later change to a single byte gives a different hash, and <code>traceledger verify</code> reports it.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>ID</th><th>File</th><th>Size</th><th>SHA-256</th></tr></thead><tbody id="evtab"></tbody></table></div>
+</div></section>
+
+<section class="band alt" id="files"><div class="wrap">
+<h2>Two files lie about what they are, and the metadata names the suspect</h2>
+<div class="cols">
+<div><h3>File signature check</h3>
+<p>The first bytes of a file reveal its real type, whatever its name says.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>File</th><th>Real type</th><th>Result</th></tr></thead><tbody id="sigtab"></tbody></table></div></div>
+<div><h3>Metadata</h3><div id="meta"></div></div>
+</div>
+</div></section>
+
+<section class="band" id="hidden"><div class="wrap">
+<h2>Two pictures carry hidden data</h2>
+<div class="cols">
+<div><h3>cat.jpg: a ZIP after the end of the image</h3>
+<p>The photo opens normally, but the bytes after its end-of-image marker (<code>FF D9</code>) are a ZIP archive holding <code>ledger_q3.csv</code>.</p>
+<div class="strip" id="catstrip"></div>
+<p class="legend" id="catleg"></p></div>
+<div><h3>wallpaper.png: a message in the lowest bits</h3>
+<p>The chi-square attack compares the counts of each pixel-value pair (2k, 2k+1). Hiding data in the least significant bits makes the pairs nearly equal, which natural images rarely are.</p>
+<div class="bars" id="lsb"></div>
+<p class="legend">Probability of LSB embedding. Above 0.95 is reported as likely.</p></div>
+</div>
+</div></section>
+
+<section class="band alt" id="recovery"><div class="wrap">
+<h2>Four deleted files recovered from the USB image</h2>
+<p>File carving scans the raw image for known headers and footers and cuts out the bytes between them, without needing the file system. Each recovered file was then opened to check that it is valid.</p>
+<div class="disk" id="disk"></div>
+<div class="axis"><span>byte 0</span><span id="disksize"></span></div>
+<div class="scroll" style="margin-top:16px"><table class="stack"><thead><tr><th>Type</th><th>Offset</th><th>Size</th><th>Valid</th><th>SHA-256</th></tr></thead><tbody id="carvetab"></tbody></table></div>
+</div></section>
+
+<section class="band" id="browser"><div class="wrap">
+<h2>The search history reads like a plan</h2>
+<p>Chrome's <code>History</code> database is opened read-only, so the evidence is never changed. The searches, in order:</p>
+<div class="cols">
+<div><ol class="keys" id="searches"></ol>
+<h3>Downloads</h3><div id="dls"></div></div>
+<div><h3>Most visited sites</h3><div class="bars" id="domains"></div></div>
+</div>
+</div></section>
+
+<section class="band alt" id="logs"><div class="wrap">
+<h2>12 failed logins from one IP, then a successful one</h2>
+<div class="cols">
+<div><h3>Alerts from auth.log</h3><div id="alerts"></div></div>
+<div><h3>Failed logins by IP</h3><div class="bars" id="ips"></div>
+<h3>Event counts</h3><div class="bars" id="counts"></div></div>
+</div>
+</div></section>
+
+<section class="band" id="custody"><div class="wrap">
+<h2>Chain of custody: change one entry and the chain breaks</h2>
+<p>Every action is written to <code>audit.log</code>. Each entry stores the SHA-256 of the entry before it, so an edited, deleted or reordered entry shows up. Try it: the hashes below are recomputed live in your browser.</p>
+<div class="ctrl">
+<label for="ent" class="note">Entry</label><select id="ent"></select>
+<button id="edit">Alter its details</button><button id="del" class="q">Delete it</button><button id="reset" class="q">Restore log</button>
+</div>
+<div class="verdict" id="verdict">Checking…</div>
+<div class="scroll"><table class="chain stack"><thead><tr><th>#</th><th>Time (UTC)</th><th>Action</th><th>Details</th><th>Entry hash</th><th>Check</th></tr></thead><tbody id="chain"></tbody></table></div>
+</div></section>
+
+<section class="band alt" id="try"><div class="wrap">
+<h2>Check a file of your own</h2>
+<p>Drop any file here. It is hashed and its signature is checked in your browser; nothing is uploaded. It is then compared with the case's evidence register and the known-bad hash set.</p>
+<div class="cols">
+<div><label class="drop" id="drop" for="file">Drop a file, or click to choose one<input type="file" id="file" hidden></label></div>
+<div class="card" id="tryout"><b>No file yet</b><p class="note" style="margin:6px 0 0">Results appear here: SHA-1, SHA-256, real type, extension check and matches.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="run"><div class="wrap">
+<h2>Run the same investigation yourself</h2>
+<div class="cols">
+<div>
+<p>Python 3.10+, on Windows, Linux or macOS. These commands rebuild this exact case:</p>
+<pre id="cmds">pip install -r requirements.txt
+python samples/make_samples.py
+python traceledger.py case new --case cases/C001 --id C001 --investigator "Your Name" --password "choose-a-long-password"
+python traceledger.py scan --case cases/C001 samples/evidence --hashset samples/known_bad.txt --year 2026 --password "choose-a-long-password"
+python traceledger.py report --case cases/C001 --password "choose-a-long-password"
+python web.py</pre>
+<button id="copy">Copy commands</button> <span class="note" id="copied"></span>
+</div>
+<div>
+<h3 style="margin-top:0">How it fits together</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Module</th><th>Does</th></tr></thead><tbody id="mods"></tbody></table></div>
+</div>
+</div>
+</div></section>
+
+<footer class="band"><div class="wrap"><p class="note">TraceLedger v1.0.0 · a CLI (<code>traceledger.py</code>) and a Flask dashboard (<code>web.py</code>) over one engine. Hashes are SHA-256 unless marked. Findings from an automated tool should be reviewed by a qualified examiner.</p></div></footer>
+
+<script type="application/json" id="data">{"case":{"id":"C001","inv":"Your Name"},"evidence":[{"id":"E001","name":"History","size":16384,"sha256":"419f9726c4540d693bc73a6af831d4cb2f0c11a54f538b3116f92af09c48d28f","md5":"b6912dc25da4b12b4ebfeb411e1cac18"},{"id":"E002","name":"IMG_2041.jpg","size":37393,"sha256":"6fa9498a0993839dd40bf89fbe7dce8e36994add8e8273995d045a99b8e29e43","md5":"52f4d97f6c17ba62c912c59b0efd34f9"},{"id":"E003","name":"Q3_vendor_payments.docx","size":1745,"sha256":"e4464412f06148cc467c25ce9271c6e7439669b2b27b3c4de8fa6e111b760944","md5":"d659b5429f0c6e2ce28da70a19d51655"},{"id":"E004","name":"auth.log","size":2848,"sha256":"7326ce448519a5f401110fc39b06d975fffc2f6f3823728b74d6a630d9d90829","md5":"5ea8daa703726e2180e446683719b036"},{"id":"E005","name":"cat.jpg","size":33634,"sha256":"49c355563833ea2af795910c5f24a048b9e9e8142b9c5bfd14b42824895af0e2","md5":"09280e90399ded4e2e0297f48911bda1"},{"id":"E006","name":"contract_draft.pdf","size":1410,"sha256":"905c275ff7bd7584f35aac21f6e340503450c118812918f9b02a182358a60d38","md5":"e5ff9f03644ba9ed704edef6a288e424"},{"id":"E007","name":"holiday_photo.jpg","size":2255,"sha256":"a8b5b350c26fdcc346f51877d98c8fc9406696babc41be10334008b2349206f6","md5":"b6df9c8010c2a4596164973216ef665f"},{"id":"E008","name":"meeting_minutes.txt","size":65,"sha256":"60d9ec5a521b128b29bbe4600478a0b27e9ddab677b76fb753e3d1de0aa3f01f","md5":"c421b8d21adbf7f129abacdb4c7ed46e"},{"id":"E009","name":"notes.txt","size":319,"sha256":"b103ad7828f6a1d69cf2a3b7b110e8df9bab6d7b2f910a2780ab741e44756291","md5":"11bdc68321904e37619b2568cf44ff52"},{"id":"E010","name":"team_outing.png","size":253393,"sha256":"e65944d9cfa58949ce0341493fde5216f715e9c7fa6d33d49f9d30c1a5482fb5","md5":"11e6b3d6b51e45fe4b26ba60d1e2713a"},{"id":"E011","name":"usb_drive.img","size":69120,"sha256":"057254dde19e6321f4904d34f39521fcdc845136f677f98b5d5b1727b7c794fc","md5":"c3ce45b560eb833f98ca57e97f3789db"},{"id":"E012","name":"wallpaper.png","size":387511,"sha256":"54f5661d9dc1b89a88ef1a24fcb987911363f9b9e17bb5e14e752be13fe0ff8c","md5":"2869b93e5f86ee70ec16b24adeedc298"}],"sig":[{"name":"History","type":"SQLite database","status":"ok","note":""},{"name":"IMG_2041.jpg","type":"JPEG image","status":"ok","note":""},{"name":"Q3_vendor_payments.docx","type":"ZIP archive / Office Open XML","status":"ok","note":""},{"name":"auth.log","type":"unknown (text/raw)","status":"ok","note":""},{"name":"cat.jpg","type":"JPEG image","status":"ok","note":""},{"name":"contract_draft.pdf","type":"PDF document","status":"ok","note":""},{"name":"holiday_photo.jpg","type":"Windows executable (PE)","status":"MISMATCH-HIGH","note":"content is Windows executable (PE) but extension is '.jpg' (hidden executable)"},{"name":"meeting_minutes.txt","type":"unknown (text/raw)","status":"ok","note":""},{"name":"notes.txt","type":"ZIP archive / Office Open XML","status":"MISMATCH","note":"content is ZIP archive / Office Open XML but extension is '.txt'"},{"name":"team_outing.png","type":"PNG image","status":"ok","note":""},{"name":"usb_drive.img","type":"unknown (text/raw)","status":"ok","note":""},{"name":"wallpaper.png","type":"PNG image","status":"ok","note":""}],"meta":[{"name":"IMG_2041.jpg","m":{"Make":"Apple","Model":"iPhone 15 Pro","Software":"17.4.1","DateTime":"2026:11:14 22:41:09","Artist":"R. Mehta","GPS":{"latitude":12.9716,"longitude":77.594567,"map":"https://www.google.com/maps?q=12.9716,77.594567"}}},{"name":"Q3_vendor_payments.docx","m":{"Title":"Q3 Vendor Payments","Author":"Finance Dept","LastModifiedBy":"R. Mehta","Revision":"7","Created":"2026-10-02T10:15:00Z","Modified":"2026-11-14T21:58:00Z","Application":"Microsoft Office Word","Company":"Acme Finance Pvt Ltd","TotalTime":"342"}},{"name":"contract_draft.pdf","m":{"Title":"Offshore Services Agreement","Author":"R. Mehta","Creator":"Microsoft Word","Producer":"ReportLab PDF Library - (opensource)","CreationDate":"D:20261126191026+05'00'","ModDate":"D:20261126191026+05'00'"}}],"gps":{"path":"samples/evidence/IMG_2041.jpg","latitude":12.9716,"longitude":77.594567,"map":"https://www.google.com/maps?q=12.9716,77.594567","device":"Apple iPhone 15 Pro"},"carve":[{"type":"JPEG","off":"0x1000","size":6695,"valid":true,"sha":"4b15724629937050930c91cb89b1c8b5b787b0315956ab836e559bd6f12b5540"},{"type":"PDF","off":"0x4250","size":1393,"valid":true,"sha":"9a49aae8302e6f0dd44c599bf87ffa9fb1c32d0345690704062c33fb975a068d"},{"type":"PNG","off":"0x5722","size":33603,"valid":true,"sha":"f9a2af04cbb6b18819a3b6b6545fc0d66bde755c5d27327ede906c9d208ae0b3"},{"type":"ZIP","off":"0xee3a","size":230,"valid":true,"sha":"6e642a9274df3c278e789de365826370fc604f3b077d6b40262846d3475b0bda"}],"stego":[{"name":"cat.jpg","finding":"data appended after end-of-file marker","verdict":null,"hidden":194,"emb":["ZIP archive / Office Open XML"],"score":null},{"name":"wallpaper.png","finding":"LSB chi-square analysis","verdict":"LIKELY LSB EMBEDDING","hidden":null,"emb":[],"score":1.0}],"browser":{"searches":[{"timestamp":"2026-11-14T20:30:00+00:00","term":"quarterly vendor report template","url":"https://www.google.com/search?q=quarterly+vendor+report+template"},{"timestamp":"2026-11-14T21:54:00+00:00","term":"how to hide files inside images","url":"https://www.google.com/search?q=how+to+hide+files+inside+images"},{"timestamp":"2026-11-14T22:36:00+00:00","term":"usb copy without leaving trace","url":"https://www.google.com/search?q=usb+copy+without+leaving+trace"},{"timestamp":"2026-11-14T22:54:00+00:00","term":"secure file shredder free","url":"https://duckduckgo.com/?q=secure+file+shredder+free"},{"timestamp":"2026-11-14T23:24:00+00:00","term":"how to clear chrome history permanently","url":"https://www.google.com/search?q=how+to+clear+chrome+history+permanently"},{"timestamp":"2026-11-15T00:00:00+00:00","term":"delete recovery proof","url":"https://www.youtube.com/results?search_query=delete+recovery+proof"}],"downloads":[{"timestamp":"2026-11-14T21:18:36+00:00","path":"C:\\Users\\rmehta\\Downloads\\ledger_export.csv","bytes":88213,"source_url":"https://intranet.acmefinance.example/finance/ledger/export?fmt=csv"},{"timestamp":"2026-11-14T23:01:12+00:00","path":"C:\\Users\\rmehta\\Downloads\\ShredPro_setup.exe","bytes":5242880,"source_url":"https://downloads.example/shredpro/setup.exe"}],"domains":[{"domain":"www.google.com","visits":4},{"domain":"intranet.acmefinance.example","visits":2},{"domain":"filedrop.example","visits":2},{"domain":"mail.acmefinance.example","visits":1},{"domain":"stego-tools.example","visits":1},{"domain":"duckduckgo.com","visits":1},{"domain":"downloads.example","visits":1},{"domain":"www.youtube.com","visits":1}],"history":[{"t":"2026-11-14T19:00:00+00:00","url":"https://mail.acmefinance.example/inbox","title":"Inbox - Acme Mail"},{"t":"2026-11-14T20:30:00+00:00","url":"https://www.google.com/search?q=quarterly+vendor+report+template","title":"quarterly vendor report template - Google Search"},{"t":"2026-11-14T21:12:00+00:00","url":"https://intranet.acmefinance.example/finance/ledger","title":"Finance Ledger - Intranet"},{"t":"2026-11-14T21:18:00+00:00","url":"https://intranet.acmefinance.example/finance/ledger/export?fmt=csv","title":"Export Ledger"},{"t":"2026-11-14T21:54:00+00:00","url":"https://www.google.com/search?q=how+to+hide+files+inside+images","title":"how to hide files inside images - Google Search"},{"t":"2026-11-14T22:06:00+00:00","url":"https://stego-tools.example/lsb-encoder","title":"Online LSB Steganography Encoder"},{"t":"2026-11-14T22:36:00+00:00","url":"https://www.google.com/search?q=usb+copy+without+leaving+trace","title":"usb copy without leaving trace - Google Search"},{"t":"2026-11-14T22:54:00+00:00","url":"https://duckduckgo.com/?q=secure+file+shredder+free","title":"secure file shredder free at DuckDuckGo"},{"t":"2026-11-14T23:00:00+00:00","url":"https://downloads.example/shredpro/setup.exe","title":"ShredPro Download"},{"t":"2026-11-14T23:24:00+00:00","url":"https://www.google.com/search?q=how+to+clear+chrome+history+permanently","title":"how to clear chrome history permanently"},{"t":"2026-11-14T23:30:00+00:00","url":"https://filedrop.example/upload","title":"FileDrop - anonymous upload"},{"t":"2026-11-14T23:36:00+00:00","url":"https://filedrop.example/upload","title":"FileDrop - anonymous upload"},{"t":"2026-11-15T00:00:00+00:00","url":"https://www.youtube.com/results?search_query=delete+recovery+proof","title":"YouTube"}]},"logs":{"total_events":27,"counts":{"successful_login":3,"su":2,"failed_login":15,"invalid_user":3,"sudo":3,"user_added":1},"failed_by_ip":{"203.0.113.45":12,"192.0.2.77":3},"alerts":[{"severity":"HIGH","type":"brute_force","ip":"203.0.113.45","detail":"12 failed logins targeting 6 account(s): admin, finance, oracle, rmehta, root, test"},{"severity":"CRITICAL","type":"possible_compromise","ip":"203.0.113.45","detail":"successful login as 'rmehta' from brute-forcing IP at 2026-11-14T01:03:13+00:00"},{"severity":"MEDIUM","type":"suspicious_sudo","ip":null,"detail":"rmehta ran: /usr/bin/cat /etc/shadow"},{"severity":"MEDIUM","type":"suspicious_sudo","ip":null,"detail":"rmehta ran: /usr/sbin/useradd -m -s /bin/bash svc_sync"},{"severity":"HIGH","type":"user_added","ip":null,"detail":"user added: svc_sync at 2026-11-14T01:04:39+00:00"}]},"timeline":[{"t":"2026-11-14T01:02:03+00:00","s":"log","k":"successful_login","d":"user=backup ip=198.51.100.10"},{"t":"2026-11-14T01:02:33+00:00","s":"log","k":"su","d":"user=(uid=0)"},{"t":"2026-11-14T01:02:36+00:00","s":"log","k":"failed_login","d":"user=admin ip=203.0.113.45"},{"t":"2026-11-14T01:02:39+00:00","s":"log","k":"failed_login","d":"user=root ip=203.0.113.45"},{"t":"2026-11-14T01:02:41+00:00","s":"log","k":"invalid_user","d":"user=oracle ip=203.0.113.45"},{"t":"2026-11-14T01:02:42+00:00","s":"log","k":"failed_login","d":"user=oracle ip=203.0.113.45"},{"t":"2026-11-14T01:02:44+00:00","s":"log","k":"invalid_user","d":"user=test ip=203.0.113.45"},{"t":"2026-11-14T01:02:45+00:00","s":"log","k":"failed_login","d":"user=test ip=203.0.113.45"},{"t":"2026-11-14T01:02:48+00:00","s":"log","k":"failed_login","d":"user=rmehta ip=203.0.113.45"},{"t":"2026-11-14T01:02:51+00:00","s":"log","k":"failed_login","d":"user=admin ip=203.0.113.45"},{"t":"2026-11-14T01:02:54+00:00","s":"log","k":"failed_login","d":"user=root ip=203.0.113.45"},{"t":"2026-11-14T01:02:56+00:00","s":"log","k":"invalid_user","d":"user=finance ip=203.0.113.45"},{"t":"2026-11-14T01:02:57+00:00","s":"log","k":"failed_login","d":"user=finance ip=203.0.113.45"},{"t":"2026-11-14T01:03:00+00:00","s":"log","k":"failed_login","d":"user=rmehta ip=203.0.113.45"},{"t":"2026-11-14T01:03:03+00:00","s":"log","k":"failed_login","d":"user=rmehta ip=203.0.113.45"},{"t":"2026-11-14T01:03:06+00:00","s":"log","k":"failed_login","d":"user=rmehta ip=203.0.113.45"},{"t":"2026-11-14T01:03:09+00:00","s":"log","k":"failed_login","d":"user=rmehta ip=203.0.113.45"},{"t":"2026-11-14T01:03:13+00:00","s":"log","k":"successful_login","d":"user=rmehta ip=203.0.113.45"},{"t":"2026-11-14T01:03:18+00:00","s":"log","k":"su","d":"user=(uid=0)"},{"t":"2026-11-14T01:04:18+00:00","s":"log","k":"sudo","d":"user=rmehta command=/usr/bin/cat /etc/shadow"},{"t":"2026-11-14T01:04:38+00:00","s":"log","k":"sudo","d":"user=rmehta command=/usr/sbin/useradd -m -s /bin/bash svc_sync"},{"t":"2026-11-14T01:04:39+00:00","s":"log","k":"user_added","d":"user=svc_sync"},{"t":"2026-11-14T01:05:09+00:00","s":"log","k":"sudo","d":"user=rmehta command=/usr/bin/tar czf /tmp/l.tgz /srv/finance/ledger"},{"t":"2026-11-14T01:05:16+00:00","s":"log","k":"failed_login","d":"user=root ip=192.0.2.77"},{"t":"2026-11-14T01:05:23+00:00","s":"log","k":"failed_login","d":"user=root ip=192.0.2.77"},{"t":"2026-11-14T01:05:30+00:00","s":"log","k":"failed_login","d":"user=root ip=192.0.2.77"},{"t":"2026-11-14T01:12:10+00:00","s":"log","k":"successful_login","d":"user=backup ip=198.51.100.10"},{"t":"2026-11-14T19:00:00+00:00","s":"browser","k":"visit","d":"https://mail.acmefinance.example/inbox (Inbox - Acme Mail)"},{"t":"2026-11-14T20:00:00+00:00","s":"file","k":"modified","d":"contract_draft.pdf"},{"t":"2026-11-14T20:30:00+00:00","s":"browser","k":"visit","d":"https://www.google.com/search?q=quarterly+vendor+report+template (quarterly vendor report template - Google Search)"},{"t":"2026-11-14T21:12:00+00:00","s":"browser","k":"visit","d":"https://intranet.acmefinance.example/finance/ledger (Finance Ledger - Intranet)"},{"t":"2026-11-14T21:18:00+00:00","s":"browser","k":"visit","d":"https://intranet.acmefinance.example/finance/ledger/export?fmt=csv (Export Ledger)"},{"t":"2026-11-14T21:18:36+00:00","s":"browser","k":"download","d":"C:\\Users\\rmehta\\Downloads\\ledger_export.csv from https://intranet.acmefinance.example/finance/ledger/export?fmt=csv"},{"t":"2026-11-14T21:30:00+00:00","s":"file","k":"modified","d":"notes.txt"},{"t":"2026-11-14T21:54:00+00:00","s":"browser","k":"visit","d":"https://www.google.com/search?q=how+to+hide+files+inside+images (how to hide files inside images - Google Search)"},{"t":"2026-11-14T21:58:12+00:00","s":"file","k":"modified","d":"Q3_vendor_payments.docx"},{"t":"2026-11-14T22:06:00+00:00","s":"browser","k":"visit","d":"https://stego-tools.example/lsb-encoder (Online LSB Steganography Encoder)"},{"t":"2026-11-14T22:18:00+00:00","s":"file","k":"modified","d":"wallpaper.png"},{"t":"2026-11-14T22:24:00+00:00","s":"file","k":"modified","d":"cat.jpg"},{"t":"2026-11-14T22:36:00+00:00","s":"browser","k":"visit","d":"https://www.google.com/search?q=usb+copy+without+leaving+trace (usb copy without leaving trace - Google Search)"},{"t":"2026-11-14T22:42:00+00:00","s":"file","k":"modified","d":"IMG_2041.jpg"},{"t":"2026-11-14T22:54:00+00:00","s":"browser","k":"visit","d":"https://duckduckgo.com/?q=secure+file+shredder+free (secure file shredder free at DuckDuckGo)"},{"t":"2026-11-14T23:00:00+00:00","s":"browser","k":"visit","d":"https://downloads.example/shredpro/setup.exe (ShredPro Download)"},{"t":"2026-11-14T23:01:12+00:00","s":"browser","k":"download","d":"C:\\Users\\rmehta\\Downloads\\ShredPro_setup.exe from https://downloads.example/shredpro/setup.exe"},{"t":"2026-11-14T23:06:00+00:00","s":"file","k":"modified","d":"holiday_photo.jpg"},{"t":"2026-11-14T23:18:00+00:00","s":"file","k":"modified","d":"usb_drive.img"},{"t":"2026-11-14T23:24:00+00:00","s":"browser","k":"visit","d":"https://www.google.com/search?q=how+to+clear+chrome+history+permanently (how to clear chrome history permanently)"},{"t":"2026-11-14T23:30:00+00:00","s":"browser","k":"visit","d":"https://filedrop.example/upload (FileDrop - anonymous upload)"},{"t":"2026-11-14T23:36:00+00:00","s":"browser","k":"visit","d":"https://filedrop.example/upload (FileDrop - anonymous upload)"},{"t":"2026-11-15T00:00:00+00:00","s":"browser","k":"visit","d":"https://www.youtube.com/results?search_query=delete+recovery+proof (YouTube)"},{"t":"2026-11-15T00:06:00+00:00","s":"file","k":"modified","d":"History"}],"audit":[{"action":"case_created","details":{"case_id":"C001","investigator":"Your Name"},"entry_hash":"66f48285b7c728b4f02487470b8232ef4e664de99ad83759a53b047c9c01bada","examiner":"Your Name","os_user":"root","prev_hash":"0000000000000000000000000000000000000000000000000000000000000000","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"full_scan_started","details":{"evidence":"samples/evidence"},"entry_hash":"259f69b8e1a99e9939d71243b468f1cb42efac869dfc032e8cf9a729648c6347","examiner":"Your Name","os_user":"root","prev_hash":"66f48285b7c728b4f02487470b8232ef4e664de99ad83759a53b047c9c01bada","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"evidence_added","details":{"hashes":{"md5":"b6912dc25da4b12b4ebfeb411e1cac18","sha1":"df57d3dc06940943d614db95b00ec612b3926b18","sha256":"419f9726c4540d693bc73a6af831d4cb2f0c11a54f538b3116f92af09c48d28f"},"id":"E001","path":"samples/evidence/History"},"entry_hash":"1358bd736e8b5e433d36f034099c7d2483ef73db7d073f288e3192c739318655","examiner":"Your Name","os_user":"root","prev_hash":"259f69b8e1a99e9939d71243b468f1cb42efac869dfc032e8cf9a729648c6347","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"evidence_added","details":{"hashes":{"md5":"52f4d97f6c17ba62c912c59b0efd34f9","sha1":"103a20857e43ec09b8bdedc4fe11c07880049c5e","sha256":"6fa9498a0993839dd40bf89fbe7dce8e36994add8e8273995d045a99b8e29e43"},"id":"E002","path":"samples/evidence/IMG_2041.jpg"},"entry_hash":"b998b69af8875e6a0f85b79dce073d02fad354885d08bfa1b8b36c43bdc97bf8","examiner":"Your Name","os_user":"root","prev_hash":"1358bd736e8b5e433d36f034099c7d2483ef73db7d073f288e3192c739318655","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"evidence_added","details":{"hashes":{"md5":"d659b5429f0c6e2ce28da70a19d51655","sha1":"c6583f145b97eca98afc6521b439bd4d802c4cb5","sha256":"e4464412f06148cc467c25ce9271c6e7439669b2b27b3c4de8fa6e111b760944"},"id":"E003","path":"samples/evidence/Q3_vendor_payments.docx"},"entry_hash":"fb0f4a493e2c4ca2faff9f81256ef8a6b787bc3b3c002bb6a3560041a8709f79","examiner":"Your Name","os_user":"root","prev_hash":"b998b69af8875e6a0f85b79dce073d02fad354885d08bfa1b8b36c43bdc97bf8","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"evidence_added","details":{"hashes":{"md5":"5ea8daa703726e2180e446683719b036","sha1":"97c3a6e5edc751a50de651c57f1e855c2d62dd07","sha256":"7326ce448519a5f401110fc39b06d975fffc2f6f3823728b74d6a630d9d90829"},"id":"E004","path":"samples/evidence/auth.log"},"entry_hash":"eafc412ff5dff4e68b5790cd6573457f0399785bf07bc6039e3ae4ea6384c6c4","examiner":"Your Name","os_user":"root","prev_hash":"fb0f4a493e2c4ca2faff9f81256ef8a6b787bc3b3c002bb6a3560041a8709f79","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"evidence_added","details":{"hashes":{"md5":"09280e90399ded4e2e0297f48911bda1","sha1":"59b8fee405af98757e9997db3063e7b1e65af9c4","sha256":"49c355563833ea2af795910c5f24a048b9e9e8142b9c5bfd14b42824895af0e2"},"id":"E005","path":"samples/evidence/cat.jpg"},"entry_hash":"7a2124d40c02f9247455a3590aeb734c69623424d93f0f8458c2157767ff4a42","examiner":"Your Name","os_user":"root","prev_hash":"eafc412ff5dff4e68b5790cd6573457f0399785bf07bc6039e3ae4ea6384c6c4","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"evidence_added","details":{"hashes":{"md5":"e5ff9f03644ba9ed704edef6a288e424","sha1":"ac5dbd276f8bef027350838a5a1b0f9923c0a105","sha256":"905c275ff7bd7584f35aac21f6e340503450c118812918f9b02a182358a60d38"},"id":"E006","path":"samples/evidence/contract_draft.pdf"},"entry_hash":"edf43a63c8284b994f970ab17b9cf5016c80bf1083f58a2d371343f4182706aa","examiner":"Your Name","os_user":"root","prev_hash":"7a2124d40c02f9247455a3590aeb734c69623424d93f0f8458c2157767ff4a42","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"evidence_added","details":{"hashes":{"md5":"b6df9c8010c2a4596164973216ef665f","sha1":"0853f985a5ba7c6ab28b68eb4352df99028a6563","sha256":"a8b5b350c26fdcc346f51877d98c8fc9406696babc41be10334008b2349206f6"},"id":"E007","path":"samples/evidence/holiday_photo.jpg"},"entry_hash":"be3fb603351ce678d8001a76a4ca600d4642d1dfa238fa5021906cae3ef24c8f","examiner":"Your Name","os_user":"root","prev_hash":"edf43a63c8284b994f970ab17b9cf5016c80bf1083f58a2d371343f4182706aa","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"evidence_added","details":{"hashes":{"md5":"c421b8d21adbf7f129abacdb4c7ed46e","sha1":"9ae01861749eab3b358713aad39d3b26a8fa6448","sha256":"60d9ec5a521b128b29bbe4600478a0b27e9ddab677b76fb753e3d1de0aa3f01f"},"id":"E008","path":"samples/evidence/meeting_minutes.txt"},"entry_hash":"23b7f6179a6b9646b620cd91406401dbae675afdfbe0d0faab716e27a8deb6d5","examiner":"Your Name","os_user":"root","prev_hash":"be3fb603351ce678d8001a76a4ca600d4642d1dfa238fa5021906cae3ef24c8f","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"evidence_added","details":{"hashes":{"md5":"11bdc68321904e37619b2568cf44ff52","sha1":"9a88f7db0eadcff03776e4d7b28c2c9b9fded558","sha256":"b103ad7828f6a1d69cf2a3b7b110e8df9bab6d7b2f910a2780ab741e44756291"},"id":"E009","path":"samples/evidence/notes.txt"},"entry_hash":"16ddee931f17bd131d173bd1c3f22b52d87bf83a54ed45f53143c36a3416c77c","examiner":"Your Name","os_user":"root","prev_hash":"23b7f6179a6b9646b620cd91406401dbae675afdfbe0d0faab716e27a8deb6d5","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"evidence_added","details":{"hashes":{"md5":"11e6b3d6b51e45fe4b26ba60d1e2713a","sha1":"29daa07526b7250cdc6a419d06d9a79ee1bef7ee","sha256":"e65944d9cfa58949ce0341493fde5216f715e9c7fa6d33d49f9d30c1a5482fb5"},"id":"E010","path":"samples/evidence/team_outing.png"},"entry_hash":"7616e39409b35f7734d910c97abe08442756bf89adca0cac34d7c476e8037758","examiner":"Your Name","os_user":"root","prev_hash":"16ddee931f17bd131d173bd1c3f22b52d87bf83a54ed45f53143c36a3416c77c","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"evidence_added","details":{"hashes":{"md5":"c3ce45b560eb833f98ca57e97f3789db","sha1":"dbd6c42069c7b34f1d1b3c690eb9572d06e17ede","sha256":"057254dde19e6321f4904d34f39521fcdc845136f677f98b5d5b1727b7c794fc"},"id":"E011","path":"samples/evidence/usb_drive.img"},"entry_hash":"04de102d385ec2328503bc6feecdb70d67b5a2039cd1ac84a9d0d0a7aac4cccb","examiner":"Your Name","os_user":"root","prev_hash":"7616e39409b35f7734d910c97abe08442756bf89adca0cac34d7c476e8037758","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"evidence_added","details":{"hashes":{"md5":"2869b93e5f86ee70ec16b24adeedc298","sha1":"c0cecc40933bcc84b9b18b708171da5ab887f90e","sha256":"54f5661d9dc1b89a88ef1a24fcb987911363f9b9e17bb5e14e752be13fe0ff8c"},"id":"E012","path":"samples/evidence/wallpaper.png"},"entry_hash":"0df5bc1323f96de59f62833c17931788076d494fdc2e73329585a1c56b7b6ca6","examiner":"Your Name","os_user":"root","prev_hash":"04de102d385ec2328503bc6feecdb70d67b5a2039cd1ac84a9d0d0a7aac4cccb","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"module_run","details":{"items":12,"module":"hashing"},"entry_hash":"7c5b0c511ec5a5a90a531e9ae922bc6811506410eb6f7ab2f3f5530090b81010","examiner":"Your Name","os_user":"root","prev_hash":"0df5bc1323f96de59f62833c17931788076d494fdc2e73329585a1c56b7b6ca6","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"module_run","details":{"items":1,"module":"hashset_matches"},"entry_hash":"2c265ae96214e80fda0a4a735fa2373da9aacbb827d19c94e0b410022c51c87f","examiner":"Your Name","os_user":"root","prev_hash":"7c5b0c511ec5a5a90a531e9ae922bc6811506410eb6f7ab2f3f5530090b81010","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"module_run","details":{"items":12,"module":"signatures"},"entry_hash":"fa56b352fe9be630995bd6d67e94f7507bda8bac26cb33bfebcca9e384167692","examiner":"Your Name","os_user":"root","prev_hash":"2c265ae96214e80fda0a4a735fa2373da9aacbb827d19c94e0b410022c51c87f","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"module_run","details":{"items":12,"module":"metadata"},"entry_hash":"7dc1678b02709a392f2d849259320f11198c7d925a483a67cc06053dea1ac2e8","examiner":"Your Name","os_user":"root","prev_hash":"fa56b352fe9be630995bd6d67e94f7507bda8bac26cb33bfebcca9e384167692","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"module_run","details":{"items":1,"module":"gps"},"entry_hash":"8e5b3efd3a5aa3f7e64c5e3bedf30ca21d7f4a5ec290326ed64836ec916a40ba","examiner":"Your Name","os_user":"root","prev_hash":"7dc1678b02709a392f2d849259320f11198c7d925a483a67cc06053dea1ac2e8","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"module_run","details":{"items":2,"module":"stego"},"entry_hash":"40821f385cdad610e5893a969c820a69679916ba67938d4d407c7a552e3c6fbc","examiner":"Your Name","os_user":"root","prev_hash":"8e5b3efd3a5aa3f7e64c5e3bedf30ca21d7f4a5ec290326ed64836ec916a40ba","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"module_run","details":{"items":4,"module":"carving"},"entry_hash":"6bbd4b63b4ec26b2a6c4cd909345df8c38150349511887cc212fd0bd672db538","examiner":"Your Name","os_user":"root","prev_hash":"40821f385cdad610e5893a969c820a69679916ba67938d4d407c7a552e3c6fbc","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"module_run","details":{"items":1,"module":"browser"},"entry_hash":"0f036ba77b57b18986304d9b7998293fce48251752f2b10ee5a994e0464061a3","examiner":"Your Name","os_user":"root","prev_hash":"6bbd4b63b4ec26b2a6c4cd909345df8c38150349511887cc212fd0bd672db538","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"module_run","details":{"items":1,"module":"logs"},"entry_hash":"4012a4fa8f807f02f2d572f8f4124766e9cd9d2aa04b78d6916ff5eb4790c342","examiner":"Your Name","os_user":"root","prev_hash":"0f036ba77b57b18986304d9b7998293fce48251752f2b10ee5a994e0464061a3","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"module_run","details":{"items":78,"module":"timeline"},"entry_hash":"d306fec026b219767cd5aee880d897fb35da5460855ac22eeb6c24e4421a6467","examiner":"Your Name","os_user":"root","prev_hash":"4012a4fa8f807f02f2d572f8f4124766e9cd9d2aa04b78d6916ff5eb4790c342","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"full_scan_finished","details":{"browser_dbs":1,"carved":4,"files":12,"gps_photos":1,"hashset_matches":1,"log_alerts":5,"signature_issues":2,"stego_findings":2,"timeline_events":78},"entry_hash":"d964e5dd61ade2f6ffd4719a7f2defad5665c0ede5ce6e833645ba19b1d40535","examiner":"Your Name","os_user":"root","prev_hash":"d306fec026b219767cd5aee880d897fb35da5460855ac22eeb6c24e4421a6467","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"report_generated","details":{"format":"html","path":"cases/C001/report_C001.html"},"entry_hash":"87f15d650fd7a6b699307d8ff394b9217f3c88e91d70999f3e4f663e5366b853","examiner":"Your Name","os_user":"root","prev_hash":"d964e5dd61ade2f6ffd4719a7f2defad5665c0ede5ce6e833645ba19b1d40535","timestamp":"2026-11-26T13:40:27+00:00"},{"action":"report_generated","details":{"format":"pdf","path":"cases/C001/report_C001.pdf"},"entry_hash":"cf37264da19ee0fcea9ef5335dcee743b739cde5cc74b2f94bf4b492800022fe","examiner":"Your Name","os_user":"root","prev_hash":"87f15d650fd7a6b699307d8ff394b9217f3c88e91d70999f3e4f663e5366b853","timestamp":"2026-11-26T13:40:27+00:00"}],"knownbad":{"a8b5b350c26fdcc346f51877d98c8fc9406696babc41be10334008b2349206f6":"ShredPro anti-forensics tool","3e47b75000b0924b6c9ba5759a7cf15d":"unrelated sample"}}</script>
+<script>
+{
+const D=JSON.parse(document.getElementById('data').textContent);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const size=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':n>=1024?(n/1024).toFixed(1)+' KB':n+' B';
+const hm=t=>t.slice(11,16);
+const short=h=>h.slice(0,12)+'…'+h.slice(-6);
+
+/* headline figures */
+const sigBad=D.sig.filter(s=>s.status!=='ok');
+const kbHits=D.evidence.filter(e=>D.knownbad[e.sha256]);
+const hi=D.logs.alerts.filter(a=>a.severity==='HIGH'||a.severity==='CRITICAL');
+const figs=[[D.evidence.length,'evidence files',0],[sigBad.length,'disguised files',1],[D.stego.length,'with hidden data',1],[D.carve.length,'deleted files recovered',1],[hi.length,'high or critical alerts',1],[kbHits.length,'known-bad tool',1]];
+$('figs').innerHTML=figs.map(f=>`<div class="${f[2]?'hot':''}"><b>${f[0]}</b><span>${f[1]}</span></div>`).join('');
+
+/* key events */
+const KEYS=[
+['2026-11-14T01:02:36','log','12 failed SSH logins from 203.0.113.45','Brute force against 6 accounts'],
+['2026-11-14T01:03:13','log','Login as rmehta from the same IP','Flagged critical: possible compromise'],
+['2026-11-14T01:04:40','log','Backdoor account svc_sync created','After sudo cat /etc/shadow'],
+['2026-11-14T21:18:36','browser','Finance ledger exported to CSV','ledger_export.csv downloaded'],
+['2026-11-14T22:06:00','browser','Visits an online LSB stego encoder','wallpaper.png modified at 22:18'],
+['2026-11-14T23:01:12','browser','Downloads ShredPro_setup.exe','Disguised as holiday_photo.jpg at 23:06'],
+['2026-11-14T23:30:00','browser','Two visits to an anonymous upload site','FileDrop, 23:30 and 23:36']];
+$('keys').innerHTML=KEYS.map((k,i)=>`<li class="${k[1]==='browser'?'b':''}"><i>${i+1}</i><div>${esc(hm(k[0]))} · ${esc(k[2])}<small>${esc(k[3])}</small></div></li>`).join('');
+
+/* timeline with broken axis */
+const ev=D.timeline.filter(e=>e.k!=='su').map(e=>({...e,ms:Date.parse(e.t)}));
+const logMs=ev.filter(e=>e.s==='log').map(e=>e.ms);
+const A0=Math.min(...logMs)-60e3,A1=Math.max(...logMs)+60e3;
+const B0=Date.parse('2026-11-14T19:00:00Z'),B1=Date.parse('2026-11-15T01:15:00Z');
+const LANES=[['log','Server log'],['browser','Browser'],['file','Files']];
+const s=$('tlfig');
+const draw=()=>{
+ const W=s.clientWidth,H=s.clientHeight,narrow=W<520;
+ const L=narrow?64:92,R=12,T=30,Bm=34,gap=narrow?18:30;
+ const span=W-L-R-gap,wa=span*.3,wb=span-wa;
+ const x=ms=>ms<=A1?L+(ms-A0)/(A1-A0)*wa:L+wa+gap+(ms-B0)/(B1-B0)*wb;
+ const lh=(H-T-Bm)/3,y=i=>T+lh*i+lh/2;
+ let o='';
+ LANES.forEach((l,i)=>{o+=`<line x1="${L}" x2="${W-R}" y1="${y(i)}" y2="${y(i)}" stroke="var(--rule)"/><text x="0" y="${y(i)+4}">${narrow?l[1].split(' ')[0]:l[1]}</text>`});
+ const ticksA=narrow?[A0+60e3]:[A0+60e3,(A0+A1)/2,A1-60e3];
+ const ticksB=narrow?[B0,B0+3*36e5,B0+6*36e5]:[0,1,2,3,4,5,6].map(h=>B0+h*36e5);
+ [...ticksA,...ticksB].forEach(t=>{const X=x(t);o+=`<line x1="${X}" x2="${X}" y1="${T-6}" y2="${H-Bm}" stroke="var(--rule)"/><text x="${X}" y="${H-12}" text-anchor="middle">${new Date(t).toISOString().slice(11,16)}</text>`});
+ const gx=L+wa+gap/2;
+ o+=`<path d="M${gx-5} ${T-4} l6 8 l-6 8 M${gx+1} ${T-4} l6 8 l-6 8" stroke="var(--mute)" fill="none"/><line x1="${gx}" x2="${gx}" y1="${T+12}" y2="${H-Bm}" stroke="var(--mute)" stroke-dasharray="1 4"/>`;
+ ev.forEach(e=>{const i=LANES.findIndex(l=>l[0]===e.s);if(i<0)return;const X=x(e.ms),Y=y(i);
+  const red=e.s==='log'&&/fail|invalid/.test(e.k);const col=red?'var(--red)':e.s==='browser'?'var(--mute)':'var(--ink)';
+  o+=e.s==='file'?`<rect x="${X-4}" y="${Y-4}" width="8" height="8" fill="${col}"><title>${esc(e.t.slice(11,19)+' '+e.d)}</title></rect>`:`<circle cx="${X}" cy="${Y}" r="${red?4:5}" fill="${col}" fill-opacity=".85"><title>${esc(e.t.slice(11,19)+' '+e.k+' '+e.d)}</title></circle>`});
+ const pos=KEYS.map((k,i)=>({i,k,lane:LANES.findIndex(l=>l[0]===k[1]),X:x(Date.parse(k[0]+'Z'))}));
+ [0,1].forEach(ln=>{let last=-1e9;pos.filter(p=>p.lane===ln).sort((a,b)=>a.X-b.X).forEach(p=>{p.M=Math.max(p.X,last+26);last=p.M})});
+ pos.forEach(p=>{const Y=y(p.lane)-lh*.4,M=Math.min(p.M,W-R-12);
+  o+=`<path d="M${M} ${Y+10} L${p.X} ${y(p.lane)-6}" stroke="var(--ink)" fill="none"/><circle class="pulse" cx="${M}" cy="${Y}" r="10" fill="var(--bg)" stroke="var(--ink)"/><text x="${M}" y="${Y+4.5}" text-anchor="middle" style="stroke:none;font-weight:600">${p.i+1}</text>`});
+ o+=`<text x="${L}" y="14" style="fill:var(--mute)">Night · 14 Nov</text><text x="${L+wa+gap}" y="14" style="fill:var(--mute)">Evening · 14–15 Nov</text>`;
+ s.innerHTML=`<svg viewBox="0 0 ${W} ${H}">${o}</svg>`;
+};
+const ro=new ResizeObserver(draw);ro.observe(s);
+
+/* evidence */
+$('evtab').innerHTML=D.evidence.map(e=>`<tr class="${D.knownbad[e.sha256]?'bad':''}"><td>${esc(e.id)}</td><td>${esc(e.name)} ${D.knownbad[e.sha256]?'<span class="tag r">known-bad</span>':''}</td><td class="n">${size(e.size)}</td><td><code title="${esc(e.sha256)}">${esc(e.sha256)}</code></td></tr>`).join('');
+
+/* signatures + metadata */
+$('sigtab').innerHTML=D.sig.map(s=>`<tr class="${s.status!=='ok'?'bad':''}"><td>${esc(s.name)}</td><td>${esc(s.type)}</td><td>${s.status==='ok'?'<span class="tag g">ok</span>':`<span class="tag r">${esc(s.status)}</span>`}</td></tr>`).join('');
+const g=D.gps;
+$('meta').innerHTML=D.meta.map(m=>{const f=Object.entries(m.m).filter(([k])=>k!=='GPS');
+ const gps=m.m.GPS?`<dt>GPS</dt><dd><b>${esc(g.latitude)}, ${esc(g.longitude)}</b> (Bengaluru) · <a href="${esc(g.map)}">open map</a></dd>`:'';
+ return `<div class="card"><b>${esc(m.name)}</b><dl>${f.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}${gps}</dl></div>`}).join('');
+
+/* hidden data */
+const cat=D.stego.find(x=>x.hidden),catEv=D.evidence.find(e=>e.name===cat.name);
+const imgPct=(catEv.size-cat.hidden)/catEv.size*100;
+$('catstrip').innerHTML=`<div style="width:${imgPct}%;background:var(--slate)">JPEG image data</div><div style="width:${100-imgPct}%;min-width:52px;background:var(--red)">ZIP</div>`;
+$('catleg').textContent=`${(catEv.size-cat.hidden).toLocaleString()} bytes of picture, then ${cat.hidden} hidden bytes (${cat.emb.join(', ')}). The ZIP is widened here to be visible.`;
+const lsb=D.stego.filter(x=>x.score!=null);
+const clean={name:'team_outing.png (clean)',score:0};
+$('lsb').innerHTML=[...lsb,clean].map(x=>`<div class="row"><span>${esc(x.name)}</span><div class="bar ${x.score>.95?'r':''}" style="width:${Math.max(x.score*100,1)}%"></div><span class="n">${x.score.toFixed(2)}</span></div>`).join('');
+
+/* carving */
+const disk=D.evidence.find(e=>e.name==='usb_drive.img');
+$('disk').innerHTML=D.carve.map(c=>{const st=parseInt(c.off,16)/disk.size*100,w=c.size/disk.size*100;return `<div style="left:${st}%;width:${w}%" title="${esc(c.type)} at ${esc(c.off)}">${esc(c.type)}</div>`}).join('');
+$('disksize').textContent=`byte ${disk.size.toLocaleString()}`;
+$('carvetab').innerHTML=D.carve.map(c=>`<tr><td>${esc(c.type)}</td><td class="mono">${esc(c.off)}</td><td class="n">${size(c.size)}</td><td>${c.valid?'<span class="tag g">valid</span>':'<span class="tag">damaged</span>'}</td><td><code>${esc(short(c.sha))}</code></td></tr>`).join('');
+
+/* browser */
+$('searches').innerHTML=D.browser.searches.map((q,i)=>`<li class="b"><i>${i+1}</i><div>“${esc(q.term)}”<small>${esc(hm(q.timestamp))} UTC</small></div></li>`).join('');
+$('dls').innerHTML=D.browser.downloads.map(d=>`<div class="card"><b>${esc(d.path.split('\\').pop())}</b> · ${size(d.bytes)}<dl><dt>Time</dt><dd>${esc(d.timestamp.slice(0,19).replace('T',' '))}</dd><dt>From</dt><dd><code>${esc(d.source_url)}</code></dd></dl></div>`).join('');
+const dmax=Math.max(...D.browser.domains.map(d=>d.visits));
+$('domains').innerHTML=D.browser.domains.map(d=>`<div class="row"><span style="overflow-wrap:anywhere">${esc(d.domain)}</span><div class="bar" style="width:${d.visits/dmax*100}%"></div><span class="n">${d.visits}</span></div>`).join('');
+
+/* logs */
+$('alerts').innerHTML=D.logs.alerts.map(a=>`<div class="alert ${a.severity==='MEDIUM'?'m':''}"><span class="tag ${a.severity==='MEDIUM'?'s':'r'}">${esc(a.severity)}</span> <b>${esc(a.type.replace(/_/g,' '))}</b><br>${esc(a.detail)}</div>`).join('');
+const ips=Object.entries(D.logs.failed_by_ip),imax=Math.max(...ips.map(i=>i[1]));
+$('ips').innerHTML=ips.map(([ip,n])=>`<div class="row"><span class="mono">${esc(ip)}</span><div class="bar ${n>=5?'r':''}" style="width:${n/imax*100}%"></div><span class="n">${n}</span></div>`).join('')+'<p class="legend">Brute-force threshold: 5 failures. 192.0.2.77 stays below it.</p>';
+const cnt=Object.entries(D.logs.counts).sort((a,b)=>b[1]-a[1]),cmax=cnt[0][1];
+$('counts').innerHTML=cnt.map(([k,n])=>`<div class="row"><span>${esc(k.replace(/_/g,' '))}</span><div class="bar" style="width:${n/cmax*100}%"></div><span class="n">${n}</span></div>`).join('');
+
+/* chain of custody */
+const sha=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const body=e=>JSON.stringify({t:e.timestamp,a:e.action,d:e.details,p:e.prev_hash});
+let log=[],orig=[];
+const build=async()=>{orig=[];let prev='0'.repeat(64);
+ for(const e of D.audit){const x={timestamp:e.timestamp,action:e.action,details:e.details,prev_hash:prev};x.hash=await sha(body(x));prev=x.hash;orig.push(x)}
+ log=orig.map(x=>({...x,details:JSON.parse(JSON.stringify(x.details))}));};
+const verify=async()=>{let prev='0'.repeat(64),bad=-1,why='';const rows=[];
+ for(let i=0;i<log.length;i++){const e=log[i];let ok=true,msg='ok';
+  if(e.prev_hash!==prev){ok=false;msg='link broken'}
+  else if(await sha(body(e))!==e.hash){ok=false;msg='contents changed'}
+  if(!ok&&bad<0){bad=i;why=msg}
+  rows.push(`<tr class="${ok?'':'broken'}"><td class="n">${i+1}</td><td class="mono">${esc(e.timestamp.slice(0,19).replace('T',' '))}</td><td>${esc(e.action.replace(/_/g,' '))}</td><td><code>${esc(JSON.stringify(e.details).slice(0,90))}</code></td><td><code>${esc(e.hash.slice(0,16))}…</code></td><td>${ok?'<span class="tag g">ok</span>':`<span class="tag r">${msg}</span>`}</td></tr>`);
+  prev=e.hash}
+ $('chain').innerHTML=rows.join('');
+ const v=$('verdict');v.className='verdict'+(bad<0?'':' x');
+ v.textContent=bad<0?`✔ ${log.length} entries verified, chain intact`:`✘ Tampering detected at entry ${bad+1}: ${why}`;
+ $('ent').innerHTML=log.map((e,i)=>`<option value="${i}">${i+1}. ${esc(e.action.replace(/_/g,' '))}</option>`).join('');};
+$('edit').addEventListener('click',()=>{const i=+$('ent').value||0;log[i].details={...log[i].details,altered:'examiner edited this entry'};verify().then(()=>$('ent').value=i)});
+$('del').addEventListener('click',()=>{const i=+$('ent').value||0;log.splice(i,1);verify()});
+$('reset').addEventListener('click',()=>{log=orig.map(x=>({...x,details:JSON.parse(JSON.stringify(x.details))}));verify()});
+build().then(verify).catch(()=>{$('verdict').textContent='Your browser cannot compute SHA-256 here.'});
+
+/* try a file */
+const SIGS=[[0,'ffd8ff','JPEG image',['jpg','jpeg']],[0,'89504e470d0a1a0a','PNG image',['png']],[0,'474946383','GIF image',['gif']],[0,'25504446','PDF document',['pdf']],[0,'504b0304','ZIP / Office document',['zip','docx','xlsx','pptx','odt','apk','jar','epub']],[0,'526172211a07','RAR archive',['rar']],[0,'377abcaf271c','7-Zip archive',['7z']],[0,'1f8b','GZIP archive',['gz','tgz']],[0,'d0cf11e0a1b11ae1','Legacy Office (OLE2)',['doc','xls','ppt','msg']],[0,'4d5a','Windows executable',['exe','dll','sys','scr']],[0,'7f454c46','Linux executable (ELF)',['','so','bin']],[0,'53514c69746520666f726d6174203300','SQLite database',['sqlite','db','']],[0,'494433','MP3 audio',['mp3']],[4,'66747970','MP4/MOV video',['mp4','mov','m4a','heic']],[0,'424d','BMP image',['bmp']],[0,'456c6646696c6500','Windows event log',['evtx']]];
+const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join('');
+const digest=async(a,buf)=>hex(new Uint8Array(await crypto.subtle.digest(a,buf)));
+const check=async f=>{const out=$('tryout');out.innerHTML='<b>Hashing…</b>';
+ try{const buf=await f.arrayBuffer(),head=hex(new Uint8Array(buf.slice(0,32)));
+  const s1=await digest('SHA-1',buf),s256=await digest('SHA-256',buf);
+  const sig=SIGS.find(x=>head.slice(x[0]*2).startsWith(x[1]));
+  const ext=f.name.includes('.')?f.name.split('.').pop().toLowerCase():'';
+  let res='<span class="tag">unknown type (text or raw)</span>';
+  if(sig)res=sig[3].includes(ext)?`<span class="tag g">extension matches</span>`:`<span class="tag r">mismatch: content is ${esc(sig[2])}, name says .${esc(ext||'none')}</span>`;
+  const inCase=D.evidence.find(e=>e.sha256===s256),bad=D.knownbad[s256];
+  out.innerHTML=`<b>${esc(f.name)}</b> · ${size(f.size)}<dl><dt>Real type</dt><dd>${esc(sig?sig[2]:'not recognised')}</dd><dt>Check</dt><dd>${res}</dd><dt>SHA-256</dt><dd><code>${s256}</code></dd><dt>SHA-1</dt><dd><code>${s1}</code></dd><dt>Evidence</dt><dd>${inCase?`<span class="tag s">matches ${esc(inCase.id)} ${esc(inCase.name)}</span>`:'not in this case'}</dd><dt>Known-bad</dt><dd>${bad?`<span class="tag r">${esc(bad)}</span>`:'no match'}</dd></dl>`}
+ catch(e){out.innerHTML='<b>Could not read that file.</b>'}};
+const dz=$('drop');
+$('file').addEventListener('change',e=>e.target.files[0]&&check(e.target.files[0]));
+['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('on')}));
+['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('on')}));
+dz.addEventListener('drop',e=>e.dataTransfer.files[0]&&check(e.dataTransfer.files[0]));
+
+/* modules + copy */
+const MODS=[['case.py','Case file and hash-chained audit log'],['hashing.py','MD5, SHA-1, SHA-256, verify, hash sets'],['signatures.py','Real file type from magic bytes'],['metadata.py','EXIF and GPS, PDF and Office properties'],['carving.py','Recover deleted files from raw images'],['stego.py','Appended data, LSB chi-square test'],['browser.py','Chrome, Edge, Firefox history (read-only)'],['logs.py','auth.log and Windows .evtx alerts'],['timeline.py','MACB timeline merged with all sources'],['report.py','HTML and PDF reports']];
+$('mods').innerHTML=MODS.map(m=>`<tr><td><code>${m[0]}</code></td><td>${m[1]}</td></tr>`).join('');
+$('copy').addEventListener('click',()=>{navigator.clipboard.writeText($('cmds').textContent).then(()=>$('copied').textContent='Copied',()=>$('copied').textContent='Select the text above to copy')});
+new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document.body,{childList:true,subtree:true});
+for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+Pillow>=10.0        # EXIF/GPS extraction, image validation, LSB analysis
+pypdf>=4.0          # PDF metadata
+reportlab>=4.0      # PDF reports
+Flask>=3.0          # web dashboard
+python-evtx>=0.8    # Windows .evtx event logs (optional)
+pytest>=8.0         # tests (optional)

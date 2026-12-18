@@ -1,0 +1,19 @@
+# Investigation data: never commit real cases or evidence
+cases/
+samples/evidence/
+samples/known_bad.txt
+*.img
+*.dd
+*.E01
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
+
+# Local output
+*.zip
+*.pdf
+report_*.html
