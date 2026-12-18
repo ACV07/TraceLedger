@@ -90,11 +90,11 @@ INDEX = """
 <td>{{ c.investigator or '' }}</td><td>{{ c.created or '' }}</td><td>{{ '' if c.evidence_count is none else c.evidence_count }}</td></tr>{% endfor %}</table>
 {% else %}<p class="muted">No cases yet.</p>{% endif %}</div>
 <div class="card"><h2>New case</h2>
-<form method="post" action="{{ url_for('case_new') }}">
-<label>Case ID</label><input name="case_id" required pattern="[A-Za-z0-9_.-]+" placeholder="CASE-2026-001">
-<label>Investigator</label><input name="investigator" required>
-<label>Organisation</label><input name="org">
-<label>Description</label><textarea name="description" rows="3"></textarea>
+<form method="post" action="{{ url_for('case_new') }}" autocomplete="off">
+<label>Case ID</label><input name="case_id" required pattern="[A-Za-z0-9_.-]+" placeholder="CASE-2026-001" autocomplete="off">
+<label>Investigator</label><input name="investigator" required autocomplete="off">
+<label>Organisation</label><input name="org" autocomplete="off">
+<label>Description</label><textarea name="description" rows="3" autocomplete="off"></textarea>
 <label>Case password (at least {{ min_pw }} characters)</label><input type="password" name="password" required minlength="{{ min_pw }}" autocomplete="new-password">
 <label>Repeat the password</label><input type="password" name="password2" required minlength="{{ min_pw }}" autocomplete="new-password">
 <p class="muted" style="margin:0 0 10px">Anyone opening this case in the dashboard needs this password. If you lose it, the case cannot be opened.</p>
@@ -119,19 +119,19 @@ CASE = """
 </div><br>
 <div class="grid">
 <div class="card"><h2>Full scan</h2>
-<form method="post" action="{{ url_for('run', cid=d.case_id) }}"><input type="hidden" name="module" value="scan">
-<label>Evidence file or folder (path on this machine)</label><input name="path" required placeholder="/evidence/suspect_laptop">
-<label>Known-file hash set (optional)</label><input name="hashset" placeholder="/hashsets/known_bad.txt">
-<label>Year for syslog timestamps (optional)</label><input name="year" type="number">
+<form method="post" action="{{ url_for('run', cid=d.case_id) }}" autocomplete="off"><input type="hidden" name="module" value="scan">
+<label>Evidence file or folder (path on this machine)</label><input name="path" required placeholder="/evidence/suspect_laptop" autocomplete="off">
+<label>Known-file hash set (optional)</label><input name="hashset" placeholder="/hashsets/known_bad.txt" autocomplete="off">
+<label>Year for syslog timestamps (optional)</label><input name="year" type="number" autocomplete="off">
 <button>Run all modules</button></form></div>
 <div class="card"><h2>Run a single module</h2>
-<form method="post" action="{{ url_for('run', cid=d.case_id) }}">
+<form method="post" action="{{ url_for('run', cid=d.case_id) }}" autocomplete="off">
 <label>Module</label><select name="module">
 <option value="hash">Hash &amp; register evidence</option><option value="signatures">File signatures</option>
 <option value="metadata">Metadata / EXIF / GPS</option><option value="stego">Hidden data / stego</option>
 <option value="carve">Carve disk image</option><option value="browser">Browser history DB</option>
 <option value="logs">Log file (auth.log / .evtx)</option><option value="timeline">Timeline</option></select>
-<label>Path</label><input name="path" required><button>Run</button></form></div>
+<label>Path</label><input name="path" required autocomplete="off"><button>Run</button></form></div>
 <div class="card"><h2>Upload evidence</h2>
 <form method="post" enctype="multipart/form-data" action="{{ url_for('upload', cid=d.case_id) }}">
 <label>Files are copied into the case's evidence folder and hashed on arrival</label>
