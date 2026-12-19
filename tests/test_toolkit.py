@@ -274,7 +274,8 @@ def test_browse_route_for_existing_case(tmp_path, monkeypatch):
     assert c.post("/case/NOPE/pick?kind=folder").status_code == 404
 
 
-def test_hosted_picker_disabled_and_relative_evidence(tmp_path, monkeypatch):
+def test_hosted_browser_picker_and_relative_evidence(tmp_path, monkeypatch):
+    import io
     import web
     web.app.config.update(TESTING=True, CASES_ROOT=str(tmp_path / "cases"))
     monkeypatch.setenv("VERCEL", "1")
@@ -282,15 +283,33 @@ def test_hosted_picker_disabled_and_relative_evidence(tmp_path, monkeypatch):
     c.post("/case/new", data={"case_id": "V1", "investigator": "Tester",
                               "password": PW, "password2": PW})
     page_html = c.get("/case/V1").get_data(as_text=True)
-    assert "Browse folder" not in page_html
-    assert "Upload evidence" in page_html
+    assert "Browse file…" in page_html
+    assert "Browse folder…" in page_html
+    assert "webkitdirectory" in page_html
 
     err = c.post("/case/V1/pick?kind=file").get_json()["error"]
     assert "_tkinter" not in err
     assert "Upload evidence" in err
 
-    ev_dir = tmp_path / "cases" / "V1" / "evidence"
-    ev_dir.mkdir(parents=True)
-    (ev_dir / "note.txt").write_text("hello", encoding="utf-8")
-    r = c.post("/case/V1/run", data={"module": "hash", "path": "evidence"}, follow_redirects=True)
+    # Single-file upload directly via /run (as selected by Browse file…)
+    r = c.post("/case/V1/run", data={
+        "module": "hash",
+        "path": "sample.txt",
+        "evidence_files": (io.BytesIO(b"abc"), "sample.txt"),
+    }, content_type="multipart/form-data", follow_redirects=True)
     assert b"1 file(s) hashed" in r.data
+
+    # Folder upload directly via /run (as selected by Browse folder…)
+    r = c.post("/case/V1/run", data={
+        "module": "scan",
+        "path": "folder (2 files)",
+        "evidence_folder": [
+            (io.BytesIO(b"hello"), "folder/a.txt"),
+            (io.BytesIO(b"world"), "folder/sub/b.txt"),
+        ],
+    }, content_type="multipart/form-data", follow_redirects=True)
+    assert b"Scan complete" in r.data
+
+    # Relative "evidence" path resolves to the case's evidence folder
+    r = c.post("/case/V1/run", data={"module": "hash", "path": "evidence"}, follow_redirects=True)
+    assert b"hashed and registered" in r.data

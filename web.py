@@ -123,27 +123,46 @@ CASE = """
 </div><br>
 <div class="grid">
 <div class="card"><h2>Full scan</h2>
-{% if not local_picker %}<p class="muted" style="margin:0 0 10px">Desktop Browse is unavailable on a hosted server — use <b>Upload evidence</b> or enter <code>evidence</code> to scan uploaded files.</p>{% endif %}
-<form method="post" action="{{ url_for('run', cid=d.case_id) }}" autocomplete="off"><input type="hidden" name="module" value="scan">
-<label>Evidence file or folder (path on this machine)</label>
-<div style="display:flex;gap:8px"><input id="path-scan" name="path" required placeholder="{{ 'C:/Evidence/suspect_laptop' if local_picker else 'evidence' }}" autocomplete="off">
-{% if local_picker %}<button type="button" class="alt" onclick="pick(this,'path-scan','folder')">Browse folder…</button>{% endif %}</div>
+<form method="post" enctype="multipart/form-data" action="{{ url_for('run', cid=d.case_id) }}" autocomplete="off"><input type="hidden" name="module" value="scan">
+<label>Evidence file or folder</label>
+<div style="display:flex;gap:8px;align-items:center"><input id="path-scan" name="path" required placeholder="{{ 'C:/Evidence/suspect_laptop' if local_picker else 'Browse or enter evidence' }}" autocomplete="off"{% if not local_picker %} oninput="clearPicked(['scan-file','scan-folder'])"{% endif %}>
+{% if local_picker %}
+<button type="button" class="alt" onclick="pick(this,'path-scan','file')">Browse file…</button>
+<button type="button" class="alt" onclick="pick(this,'path-scan','folder')">Browse folder…</button>
+{% else %}
+<input type="file" id="scan-file" name="evidence_files" multiple hidden onchange="onFilePicked(this,'path-scan','scan-folder')">
+<input type="file" id="scan-folder" name="evidence_folder" webkitdirectory multiple hidden onchange="onFilePicked(this,'path-scan','scan-file')">
+<button type="button" class="alt" onclick="document.getElementById('scan-file').click()">Browse file…</button>
+<button type="button" class="alt" onclick="document.getElementById('scan-folder').click()">Browse folder…</button>
+{% endif %}</div>
 <label>Known-file hash set (optional)</label>
-<div style="display:flex;gap:8px"><input id="path-hashset" name="hashset" placeholder="C:/Hashsets/known_bad.txt" autocomplete="off">
-{% if local_picker %}<button type="button" class="alt" onclick="pick(this,'path-hashset','file')">Browse file…</button>{% endif %}</div>
+<div style="display:flex;gap:8px;align-items:center"><input id="path-hashset" name="hashset" placeholder="C:/Hashsets/known_bad.txt" autocomplete="off"{% if not local_picker %} oninput="clearPicked(['hashset-file'])"{% endif %}>
+{% if local_picker %}
+<button type="button" class="alt" onclick="pick(this,'path-hashset','file')">Browse file…</button>
+{% else %}
+<input type="file" id="hashset-file" name="hashset_file" hidden onchange="onFilePicked(this,'path-hashset',null)">
+<button type="button" class="alt" onclick="document.getElementById('hashset-file').click()">Browse file…</button>
+{% endif %}</div>
 <label>Year for syslog timestamps (optional)</label><input name="year" type="number" autocomplete="off">
 <button>Run all modules</button></form></div>
 <div class="card"><h2>Run a single module</h2>
-<form method="post" action="{{ url_for('run', cid=d.case_id) }}" autocomplete="off">
+<form method="post" enctype="multipart/form-data" action="{{ url_for('run', cid=d.case_id) }}" autocomplete="off">
 <label>Module</label><select name="module">
 <option value="hash">Hash &amp; register evidence</option><option value="signatures">File signatures</option>
 <option value="metadata">Metadata / EXIF / GPS</option><option value="stego">Hidden data / stego</option>
 <option value="carve">Carve disk image</option><option value="browser">Browser history DB</option>
 <option value="logs">Log file (auth.log / .evtx)</option><option value="timeline">Timeline</option></select>
 <label>Path</label>
-<div style="display:flex;gap:8px"><input id="path-module" name="path" required placeholder="{{ '' if local_picker else 'evidence' }}" autocomplete="off">
-{% if local_picker %}<button type="button" class="alt" onclick="pick(this,'path-module','file')">Browse file…</button>
-<button type="button" class="alt" onclick="pick(this,'path-module','folder')">Browse folder…</button>{% endif %}</div>
+<div style="display:flex;gap:8px;align-items:center"><input id="path-module" name="path" required placeholder="{{ '' if local_picker else 'Browse or enter evidence' }}" autocomplete="off"{% if not local_picker %} oninput="clearPicked(['module-file','module-folder'])"{% endif %}>
+{% if local_picker %}
+<button type="button" class="alt" onclick="pick(this,'path-module','file')">Browse file…</button>
+<button type="button" class="alt" onclick="pick(this,'path-module','folder')">Browse folder…</button>
+{% else %}
+<input type="file" id="module-file" name="evidence_files" multiple hidden onchange="onFilePicked(this,'path-module','module-folder')">
+<input type="file" id="module-folder" name="evidence_folder" webkitdirectory multiple hidden onchange="onFilePicked(this,'path-module','module-file')">
+<button type="button" class="alt" onclick="document.getElementById('module-file').click()">Browse file…</button>
+<button type="button" class="alt" onclick="document.getElementById('module-folder').click()">Browse folder…</button>
+{% endif %}</div>
 <button>Run</button></form></div>
 <div class="card"><h2>Upload evidence</h2>
 <form method="post" enctype="multipart/form-data" action="{{ url_for('upload', cid=d.case_id) }}">
@@ -177,6 +196,30 @@ async function pick(btn, inputId, kind) {
     alert("Could not open the file window: " + e);
   } finally {
     btn.disabled = false;
+  }
+}
+function onFilePicked(input, textId, clearId) {
+  if (clearId) {
+    const other = document.getElementById(clearId);
+    if (other) other.value = "";
+  }
+  const files = input.files;
+  if (!files || !files.length) return;
+  const rel = files[0].webkitRelativePath || "";
+  let label;
+  if (rel.includes("/")) {
+    label = rel.split("/")[0] + " (" + files.length + " file" + (files.length === 1 ? "" : "s") + ")";
+  } else if (files.length === 1) {
+    label = files[0].name;
+  } else {
+    label = files.length + " files selected";
+  }
+  document.getElementById(textId).value = label;
+}
+function clearPicked(ids) {
+  for (const id of ids) {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
   }
 }
 </script>"""
@@ -348,15 +391,22 @@ def case_view(cid):
                 local_picker=_local_picker_available())
 
 
-def _execute(case: Case, module: str, path: str, form) -> str:
-    if not os.path.exists(path) and not os.path.isabs(path):
+def _resolve_case_path(case: Case, path: str) -> str:
+    if path and not os.path.exists(path) and not os.path.isabs(path):
         candidate = os.path.abspath(os.path.join(case.dir, path))
         if os.path.commonpath([case.dir, candidate]) == case.dir and os.path.exists(candidate):
-            path = candidate
+            return candidate
+    return path
+
+
+def _execute(case: Case, module: str, path: str, form, hashset_override: str | None = None) -> str:
+    path = _resolve_case_path(case, path)
     if not os.path.exists(path):
         raise FileNotFoundError(f"path not found: {path}")
     year = int(form["year"]) if form.get("year") else None
-    hashset = form.get("hashset") or None
+    hashset = hashset_override or (form.get("hashset") or None)
+    if hashset:
+        hashset = _resolve_case_path(case, hashset)
     out = io.StringIO()
     with redirect_stdout(out):
         if module == "scan":
@@ -441,11 +491,63 @@ def pick(cid):
         return {"error": str(e)}, 500
 
 
+def _save_uploaded_files(case: Case, files, dest_root: str, log_upload: bool = True) -> list[str]:
+    """Save uploaded FileStorage items safely inside ``dest_root`` and return saved paths."""
+    root = os.path.abspath(dest_root)
+    os.makedirs(root, exist_ok=True)
+    saved = []
+    for f in files:
+        raw = (f.filename or "").replace("\\", "/")
+        parts = [secure_filename(seg) for seg in raw.split("/") if seg not in ("", ".", "..")]
+        parts = [p for p in parts if p]
+        if not parts:
+            continue
+        target = os.path.abspath(os.path.join(root, *parts))
+        if os.path.commonpath([root, target]) != root:
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        base, ext = os.path.splitext(target)
+        i = 1
+        while os.path.exists(target):
+            target = f"{base}_{i}{ext}"
+            i += 1
+        f.save(target)
+        saved.append(target)
+        if log_upload:
+            case.log("evidence_uploaded", {"file": target, "original_name": f.filename})
+    return saved
+
+
 @app.post("/case/<cid>/run")
 def run(cid):
     case = load_case(cid)
     try:
-        flash(_execute(case, request.form["module"], request.form["path"].strip(), request.form))
+        picked_files = [f for f in request.files.getlist("evidence_files") if f and f.filename]
+        picked_folder = [f for f in request.files.getlist("evidence_folder") if f and f.filename]
+        if picked_folder or len(picked_files) > 1:
+            batch_dir = os.path.join(case.dir, "evidence", f"upload_{int(time.time() * 1000)}")
+            saved = _save_uploaded_files(case, picked_folder or picked_files, batch_dir)
+            if not saved:
+                raise ValueError("no valid files were uploaded")
+            path = batch_dir
+        elif len(picked_files) == 1:
+            saved = _save_uploaded_files(case, picked_files, os.path.join(case.dir, "evidence"))
+            if not saved:
+                raise ValueError("no valid file was uploaded")
+            path = saved[0]
+        else:
+            path = request.form.get("path", "").strip()
+
+        hashset_upload = request.files.get("hashset_file")
+        hashset_override = None
+        if hashset_upload and hashset_upload.filename:
+            hs_saved = _save_uploaded_files(
+                case, [hashset_upload], os.path.join(case.dir, "hashsets"), log_upload=False
+            )
+            if hs_saved:
+                hashset_override = hs_saved[0]
+
+        flash(_execute(case, request.form["module"], path, request.form, hashset_override=hashset_override))
     except Exception as e:
         app.logger.debug(traceback.format_exc())
         flash(f"Error: {e}", "error")
@@ -456,21 +558,7 @@ def run(cid):
 def upload(cid):
     case = load_case(cid)
     dest = os.path.join(case.dir, "evidence")
-    os.makedirs(dest, exist_ok=True)
-    saved = []
-    for f in request.files.getlist("files"):
-        name = secure_filename(f.filename or "")
-        if not name:
-            continue
-        target = os.path.join(dest, name)
-        base, ext = os.path.splitext(target)
-        i = 1
-        while os.path.exists(target):
-            target = f"{base}_{i}{ext}"
-            i += 1
-        f.save(target)
-        saved.append(target)
-        case.log("evidence_uploaded", {"file": target, "original_name": f.filename})
+    saved = _save_uploaded_files(case, request.files.getlist("files"), dest)
     if not saved:
         flash("No files uploaded", "error")
     elif request.form.get("scan"):
