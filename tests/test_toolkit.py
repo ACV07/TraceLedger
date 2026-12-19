@@ -272,3 +272,25 @@ def test_browse_route_for_existing_case(tmp_path, monkeypatch):
     c = web.app.test_client()
     assert c.post("/case/B1/pick?kind=folder").get_json() == {"path": "C:/Evidence/folder"}
     assert c.post("/case/NOPE/pick?kind=folder").status_code == 404
+
+
+def test_hosted_picker_disabled_and_relative_evidence(tmp_path, monkeypatch):
+    import web
+    web.app.config.update(TESTING=True, CASES_ROOT=str(tmp_path / "cases"))
+    monkeypatch.setenv("VERCEL", "1")
+    c = web.app.test_client()
+    c.post("/case/new", data={"case_id": "V1", "investigator": "Tester",
+                              "password": PW, "password2": PW})
+    page_html = c.get("/case/V1").get_data(as_text=True)
+    assert "Browse folder" not in page_html
+    assert "Upload evidence" in page_html
+
+    err = c.post("/case/V1/pick?kind=file").get_json()["error"]
+    assert "_tkinter" not in err
+    assert "Upload evidence" in err
+
+    ev_dir = tmp_path / "cases" / "V1" / "evidence"
+    ev_dir.mkdir(parents=True)
+    (ev_dir / "note.txt").write_text("hello", encoding="utf-8")
+    r = c.post("/case/V1/run", data={"module": "hash", "path": "evidence"}, follow_redirects=True)
+    assert b"1 file(s) hashed" in r.data

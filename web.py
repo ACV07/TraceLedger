@@ -16,6 +16,7 @@ Restarting the dashboard clears all unlocked cases.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import io
 import os
 import re
@@ -122,13 +123,14 @@ CASE = """
 </div><br>
 <div class="grid">
 <div class="card"><h2>Full scan</h2>
+{% if not local_picker %}<p class="muted" style="margin:0 0 10px">Desktop Browse is unavailable on a hosted server — use <b>Upload evidence</b> or enter <code>evidence</code> to scan uploaded files.</p>{% endif %}
 <form method="post" action="{{ url_for('run', cid=d.case_id) }}" autocomplete="off"><input type="hidden" name="module" value="scan">
 <label>Evidence file or folder (path on this machine)</label>
-<div style="display:flex;gap:8px"><input id="path-scan" name="path" required placeholder="C:/Evidence/suspect_laptop" autocomplete="off">
-<button type="button" class="alt" onclick="pick(this,'path-scan','folder')">Browse folder…</button></div>
+<div style="display:flex;gap:8px"><input id="path-scan" name="path" required placeholder="{{ 'C:/Evidence/suspect_laptop' if local_picker else 'evidence' }}" autocomplete="off">
+{% if local_picker %}<button type="button" class="alt" onclick="pick(this,'path-scan','folder')">Browse folder…</button>{% endif %}</div>
 <label>Known-file hash set (optional)</label>
 <div style="display:flex;gap:8px"><input id="path-hashset" name="hashset" placeholder="C:/Hashsets/known_bad.txt" autocomplete="off">
-<button type="button" class="alt" onclick="pick(this,'path-hashset','file')">Browse file…</button></div>
+{% if local_picker %}<button type="button" class="alt" onclick="pick(this,'path-hashset','file')">Browse file…</button>{% endif %}</div>
 <label>Year for syslog timestamps (optional)</label><input name="year" type="number" autocomplete="off">
 <button>Run all modules</button></form></div>
 <div class="card"><h2>Run a single module</h2>
@@ -139,9 +141,9 @@ CASE = """
 <option value="carve">Carve disk image</option><option value="browser">Browser history DB</option>
 <option value="logs">Log file (auth.log / .evtx)</option><option value="timeline">Timeline</option></select>
 <label>Path</label>
-<div style="display:flex;gap:8px"><input id="path-module" name="path" required autocomplete="off">
-<button type="button" class="alt" onclick="pick(this,'path-module','file')">Browse file…</button>
-<button type="button" class="alt" onclick="pick(this,'path-module','folder')">Browse folder…</button></div>
+<div style="display:flex;gap:8px"><input id="path-module" name="path" required placeholder="{{ '' if local_picker else 'evidence' }}" autocomplete="off">
+{% if local_picker %}<button type="button" class="alt" onclick="pick(this,'path-module','file')">Browse file…</button>
+<button type="button" class="alt" onclick="pick(this,'path-module','folder')">Browse folder…</button>{% endif %}</div>
 <button>Run</button></form></div>
 <div class="card"><h2>Upload evidence</h2>
 <form method="post" enctype="multipart/form-data" action="{{ url_for('upload', cid=d.case_id) }}">
@@ -342,10 +344,15 @@ def case_view(cid):
         except Exception as e:  # never let one bad section break the page
             sections.append((m, Markup(f"<p class='fail'>Could not render: {e}</p>")))
     return page(CASE, cid, d=case.data, audit_ok=ok, audit_msg=msg,
-                summary=_summary(f), sections=sections, titles=MODULE_TITLES)
+                summary=_summary(f), sections=sections, titles=MODULE_TITLES,
+                local_picker=_local_picker_available())
 
 
 def _execute(case: Case, module: str, path: str, form) -> str:
+    if not os.path.exists(path) and not os.path.isabs(path):
+        candidate = os.path.abspath(os.path.join(case.dir, path))
+        if os.path.commonpath([case.dir, candidate]) == case.dir and os.path.exists(candidate):
+            path = candidate
     if not os.path.exists(path):
         raise FileNotFoundError(f"path not found: {path}")
     year = int(form["year"]) if form.get("year") else None
@@ -393,16 +400,34 @@ print(path or "")
 """
 
 
+def _local_picker_available() -> bool:
+    """Return True when the server can open a local tkinter file dialog."""
+    if os.environ.get("VERCEL"):
+        return False
+    return importlib.util.find_spec("_tkinter") is not None
+
+
 def _pick_path(kind: str) -> str:
     """Open a native file or folder window on this computer and return the chosen path.
 
     Runs in its own process so the window never interferes with the web server.
     Returns "" if the user cancels.
     """
+    if not _local_picker_available():
+        raise RuntimeError(
+            "Browse is only available when running TraceLedger locally on your computer. "
+            "On a hosted server, use 'Upload evidence' instead."
+        )
     result = subprocess.run([sys.executable, "-c", PICKER, kind],
                             capture_output=True, text=True, timeout=300)
     if result.returncode != 0:
-        raise RuntimeError("could not open the file window: " + result.stderr.strip()[-300:])
+        err = result.stderr.strip()
+        if "_tkinter" in err or "no display" in err.lower():
+            raise RuntimeError(
+                "Browse is only available when running TraceLedger locally with a desktop GUI. "
+                "Use 'Upload evidence' instead."
+            )
+        raise RuntimeError("could not open the file window: " + err[-300:])
     return result.stdout.strip()
 
 
