@@ -7,10 +7,18 @@ Run:  python web.py            then open http://127.0.0.1:5000
 The dashboard is meant to run on the examiner's own workstation and binds
 to 127.0.0.1 by default. Evidence paths you enter are paths on that machine.
 
-Access: every case is password protected. A browser unlocks a case by
-entering its password once; the server then remembers that case for the
-browser session. The password itself is never stored in the session.
-Restarting the dashboard clears all unlocked cases.
+Access, in two layers:
+  1. Sign-in: the dashboard requires a Google account. Each case records the
+     Google account that created it, and only that account can see it. Other
+     accounts get a "not found" page, so they cannot even learn it exists.
+  2. Password: every case is also password protected. A browser unlocks a
+     case by entering its password once; the server then remembers that case
+     for the browser session. The password itself is never stored in the session.
+Restarting the dashboard clears all unlocked cases and signs everyone out
+unless TRACELEDGER_SECRET is set.
+
+Google sign-in needs two environment variables (see README):
+  GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
 """
 
 from __future__ import annotations
@@ -19,13 +27,17 @@ import argparse
 import io
 import os
 import re
+import subprocess
+import sys
 import time
 import traceback
 from contextlib import redirect_stdout
 
+from authlib.integrations.flask_client import OAuth
 from flask import (Flask, abort, flash, redirect, render_template_string,
                    request, send_file, session, url_for)
 from markupsafe import Markup
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.utils import secure_filename
 
 from forensics import __version__, pipeline, report
@@ -33,6 +45,8 @@ from forensics.case import CASE_FILE, MIN_PASSWORD_LENGTH, AccessDenied, Case
 from forensics.report import MODULE_TITLES, _section_html, _summary
 
 app = Flask(__name__)
+if os.environ.get("VERCEL"):
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 app.secret_key = os.environ.get("TRACELEDGER_SECRET", os.urandom(16).hex())
 _default_cases = "/tmp/cases" if os.environ.get("VERCEL") else "cases"
 app.config["CASES_ROOT"] = os.path.abspath(
@@ -41,6 +55,21 @@ app.config["CASES_ROOT"] = os.path.abspath(
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 ** 3  # 2 GB uploads
 CASE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 FAILED_LOGIN_DELAY = 1.0  # seconds; slows down password guessing
+
+# Google sign-in (OpenID Connect). Registered only when the client ID is set,
+# so the dashboard refuses every request until sign-in is configured.
+app.config["GOOGLE_CLIENT_ID"] = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+app.config["GOOGLE_CLIENT_SECRET"] = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+oauth = OAuth(app)
+if app.config["GOOGLE_CLIENT_ID"]:
+    oauth.register(
+        name="google",
+        client_id=app.config["GOOGLE_CLIENT_ID"],
+        client_secret=app.config["GOOGLE_CLIENT_SECRET"],
+        server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+        client_kwargs={"scope": "openid email profile"},
+    )
+PUBLIC_ENDPOINTS = {"sign_in", "google_login", "auth_callback", "static"}
 
 BASE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -74,7 +103,9 @@ label{font-size:13px;font-weight:600}
 .narrow{max-width:460px}
 </style></head><body>
 <nav><a class="brand" href="{{ url_for('index') }}">Trace<span>Ledger</span></a>
-<span style="opacity:.7">v{{ version }}</span></nav>
+<span style="opacity:.7">v{{ version }}</span>
+{% if session.get('user') %}<span style="margin-left:auto;font-size:13px;opacity:.85">{{ session['user'] }}</span>
+<form method="post" action="{{ url_for('sign_out') }}" style="margin:0"><button class="alt" style="padding:4px 10px">Sign out</button></form>{% endif %}</nav>
 <main>
 {% with msgs = get_flashed_messages(with_categories=true) %}{% for cat, m in msgs %}
 <div class="flash {{ cat }}">{{ m }}</div>{% endfor %}{% endwith %}
@@ -100,6 +131,18 @@ INDEX = """
 <p class="muted" style="margin:0 0 10px">Anyone opening this case in the dashboard needs this password. If you lose it, the case cannot be opened.</p>
 <button>Create case</button></form></div></div>"""
 
+SIGNIN = """
+<h1>Sign in to TraceLedger</h1>
+<div class="card narrow">
+{% if configured %}
+<p>Each case can be seen only by the Google account that created it.</p>
+<a class="btn" href="{{ url_for('google_login') }}">Sign in with Google</a>
+{% else %}
+<p class="fail">Google sign-in is not configured on this server.</p>
+<p class="muted">Set the GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET environment variables, then restart the dashboard.</p>
+{% endif %}
+</div>"""
+
 UNLOCK = """
 <h1>Case {{ cid }} is password protected</h1>
 <div class="card narrow"><form method="post">
@@ -120,8 +163,12 @@ CASE = """
 <div class="grid">
 <div class="card"><h2>Full scan</h2>
 <form method="post" action="{{ url_for('run', cid=d.case_id) }}" autocomplete="off"><input type="hidden" name="module" value="scan">
-<label>Evidence file or folder (path on this machine)</label><input name="path" required placeholder="/evidence/suspect_laptop" autocomplete="off">
-<label>Known-file hash set (optional)</label><input name="hashset" placeholder="/hashsets/known_bad.txt" autocomplete="off">
+<label>Evidence file or folder (path on this machine)</label>
+<div style="display:flex;gap:8px"><input id="path-scan" name="path" required placeholder="C:/Evidence/suspect_laptop" autocomplete="off">
+<button type="button" class="alt" onclick="pick(this,'path-scan','folder')">Browse folder…</button></div>
+<label>Known-file hash set (optional)</label>
+<div style="display:flex;gap:8px"><input id="path-hashset" name="hashset" placeholder="C:/Hashsets/known_bad.txt" autocomplete="off">
+<button type="button" class="alt" onclick="pick(this,'path-hashset','file')">Browse file…</button></div>
 <label>Year for syslog timestamps (optional)</label><input name="year" type="number" autocomplete="off">
 <button>Run all modules</button></form></div>
 <div class="card"><h2>Run a single module</h2>
@@ -131,7 +178,11 @@ CASE = """
 <option value="metadata">Metadata / EXIF / GPS</option><option value="stego">Hidden data / stego</option>
 <option value="carve">Carve disk image</option><option value="browser">Browser history DB</option>
 <option value="logs">Log file (auth.log / .evtx)</option><option value="timeline">Timeline</option></select>
-<label>Path</label><input name="path" required autocomplete="off"><button>Run</button></form></div>
+<label>Path</label>
+<div style="display:flex;gap:8px"><input id="path-module" name="path" required autocomplete="off">
+<button type="button" class="alt" onclick="pick(this,'path-module','file')">Browse file…</button>
+<button type="button" class="alt" onclick="pick(this,'path-module','folder')">Browse folder…</button></div>
+<button>Run</button></form></div>
 <div class="card"><h2>Upload evidence</h2>
 <form method="post" enctype="multipart/form-data" action="{{ url_for('upload', cid=d.case_id) }}">
 <label>Files are copied into the case's evidence folder and hashed on arrival</label>
@@ -151,7 +202,22 @@ CASE = """
       onsubmit="return confirm('Permanently delete case {{ d.case_id }}? This cannot be undone.')">
 <label>Case password</label><input type="password" name="password" required autocomplete="current-password">
 <label>Type the case ID <b>{{ d.case_id }}</b> to confirm</label><input name="confirm_id" required autocomplete="off">
-<button class="danger">Delete case permanently</button></form></div>"""
+<button class="danger">Delete case permanently</button></form></div>
+<script>
+async function pick(btn, inputId, kind) {
+  btn.disabled = true;
+  try {
+    const r = await fetch("{{ url_for('pick', cid=d.case_id) }}?kind=" + kind, {method: "POST"});
+    const j = await r.json();
+    if (j.path) document.getElementById(inputId).value = j.path;
+    else if (j.error) alert(j.error);
+  } catch (e) {
+    alert("Could not open the file window: " + e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+</script>"""
 
 AUDIT = """<h1>Chain of custody – {{ cid }}</h1>
 <div class="card"><p class="{{ 'ok' if ok else 'fail' }}">{{ '✔' if ok else '✘ TAMPERING DETECTED:' }} {{ msg }}</p>
@@ -184,6 +250,73 @@ def case_dir(cid: str) -> str:
     return os.path.join(app.config["CASES_ROOT"], cid)
 
 
+def _current_user() -> str:
+    return session.get("user", "")
+
+
+def _owned_case_dir(cid: str) -> str:
+    """Return the case folder only if the signed-in Google account owns it.
+
+    Anything else answers 404, so other accounts cannot tell the case exists.
+    """
+    d = case_dir(cid)
+    if not os.path.exists(os.path.join(d, CASE_FILE)):
+        abort(404, "case not found")
+    owner = Case.owner_of(d)
+    if not owner or owner != _current_user():
+        abort(404, "case not found")
+    return d
+
+
+@app.before_request
+def _require_sign_in():
+    if request.endpoint is None or request.endpoint in PUBLIC_ENDPOINTS:
+        return None
+    if not session.get("user"):
+        return redirect(url_for("sign_in"))
+    return None
+
+
+@app.get("/sign-in")
+def sign_in():
+    if session.get("user"):
+        return redirect(url_for("index"))
+    return page(SIGNIN, "Sign in", configured=bool(app.config["GOOGLE_CLIENT_ID"]))
+
+
+@app.get("/auth/google")
+def google_login():
+    if not app.config["GOOGLE_CLIENT_ID"]:
+        abort(503, "Google sign-in is not configured")
+    return oauth.google.authorize_redirect(url_for("auth_callback", _external=True))
+
+
+@app.get("/auth/callback")
+def auth_callback():
+    if not app.config["GOOGLE_CLIENT_ID"]:
+        abort(503, "Google sign-in is not configured")
+    try:
+        token = oauth.google.authorize_access_token()
+        info = token.get("userinfo") or oauth.google.userinfo(token=token)
+    except Exception:
+        app.logger.debug(traceback.format_exc())
+        flash("Google sign-in failed or was cancelled. Please try again.", "error")
+        return redirect(url_for("sign_in"))
+    email = (info.get("email") or "").strip().lower()
+    if not email or not info.get("email_verified"):
+        flash("Your Google account needs a verified email address to use TraceLedger.", "error")
+        return redirect(url_for("sign_in"))
+    session.clear()  # drop any earlier session, including unlocked cases
+    session["user"] = email
+    return redirect(url_for("index"))
+
+
+@app.post("/sign-out")
+def sign_out():
+    session.clear()
+    return redirect(url_for("sign_in"))
+
+
 def _unlocked() -> list[str]:
     return session.get("unlocked", [])
 
@@ -197,10 +330,8 @@ def _mark_locked(cid: str) -> None:
 
 
 def load_case(cid: str) -> Case:
-    """Return the case if this browser has unlocked it; otherwise ask for its password."""
-    d = case_dir(cid)
-    if not os.path.exists(os.path.join(d, CASE_FILE)):
-        abort(404, "case not found")
+    """Return the case if the signed-in owner has also unlocked it with its password."""
+    d = _owned_case_dir(cid)
     if Case.summary(d)["locked"] and cid not in _unlocked():
         raise NeedsUnlock(cid)
     return Case.open_authorised(d)
@@ -216,9 +347,12 @@ def index():
             if not os.path.isfile(os.path.join(d, CASE_FILE)):
                 continue
             try:
+                owner = Case.owner_of(d)
                 summary = Case.summary(d)
             except (OSError, ValueError, KeyError):
                 continue
+            if not owner or owner != _current_user():
+                continue  # other accounts' cases are not listed at all
             if summary["locked"] and summary["case_id"] not in _unlocked():
                 # Locked cases show only their ID, never investigator or contents
                 cases.append({"case_id": summary["case_id"], "locked": True, "investigator": None,
@@ -242,7 +376,8 @@ def case_new():
         return redirect(url_for("index"))
     try:
         Case.create(case_dir(cid), cid, request.form["investigator"].strip(),
-                    request.form.get("description", ""), request.form.get("org", ""), pw)
+                    request.form.get("description", ""), request.form.get("org", ""), pw,
+                    owner=_current_user())
     except FileExistsError:
         flash(f"Case {cid} already exists", "error")
         return redirect(url_for("index"))
@@ -256,9 +391,7 @@ def case_new():
 
 @app.route("/case/<cid>/unlock", methods=["GET", "POST"])
 def unlock_form(cid):
-    d = case_dir(cid)
-    if not os.path.exists(os.path.join(d, CASE_FILE)):
-        abort(404, "case not found")
+    d = _owned_case_dir(cid)
     if not Case.summary(d)["locked"] or cid in _unlocked():
         return redirect(url_for("case_view", cid=cid))
     if request.method == "POST":
@@ -275,7 +408,7 @@ def unlock_form(cid):
 
 @app.post("/case/<cid>/lock")
 def lock_case(cid):
-    case_dir(cid)
+    _owned_case_dir(cid)
     _mark_locked(cid)
     flash(f"Case {cid} locked")
     return redirect(url_for("index"))
@@ -283,9 +416,7 @@ def lock_case(cid):
 
 @app.post("/case/<cid>/delete")
 def delete_case(cid):
-    d = case_dir(cid)
-    if not os.path.exists(os.path.join(d, CASE_FILE)):
-        abort(404, "case not found")
+    d = _owned_case_dir(cid)
     # Deleting always needs the password, even in an unlocked browser session
     try:
         case = Case.open(d, request.form.get("password", ""))
@@ -350,6 +481,43 @@ def _execute(case: Case, module: str, path: str, form) -> str:
         else:
             raise ValueError("unknown module")
     return out.getvalue().strip()
+
+
+PICKER = """
+import sys, tkinter as tk
+from tkinter import filedialog
+root = tk.Tk()
+root.withdraw()
+root.attributes("-topmost", True)
+if sys.argv[1] == "folder":
+    path = filedialog.askdirectory(parent=root, title="Choose a folder")
+else:
+    path = filedialog.askopenfilename(parent=root, title="Choose a file")
+print(path or "")
+"""
+
+
+def _pick_path(kind: str) -> str:
+    """Open a native file or folder window on this computer and return the chosen path.
+
+    Runs in its own process so the window never interferes with the web server.
+    Returns "" if the user cancels.
+    """
+    result = subprocess.run([sys.executable, "-c", PICKER, kind],
+                            capture_output=True, text=True, timeout=300)
+    if result.returncode != 0:
+        raise RuntimeError("could not open the file window: " + result.stderr.strip()[-300:])
+    return result.stdout.strip()
+
+
+@app.post("/case/<cid>/pick")
+def pick(cid):
+    _owned_case_dir(cid)  # only the owner can use the picker for their case
+    kind = "folder" if request.args.get("kind") == "folder" else "file"
+    try:
+        return {"path": _pick_path(kind)}
+    except Exception as e:
+        return {"error": str(e)}, 500
 
 
 @app.post("/case/<cid>/run")
