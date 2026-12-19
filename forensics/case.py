@@ -80,12 +80,6 @@ class Case:
         return hmac.compare_digest(candidate, access["hash"])
 
     @staticmethod
-    def owner_of(case_dir: str) -> str:
-        """The Google account (email) that created this case; '' if none was recorded."""
-        with open(os.path.join(case_dir, CASE_FILE), encoding="utf-8") as f:
-            return json.load(f).get("owner", "")
-
-    @staticmethod
     def summary(case_dir: str) -> dict:
         """Public information only: safe to show before a password is entered."""
         with open(os.path.join(case_dir, CASE_FILE), encoding="utf-8") as f:
@@ -95,8 +89,7 @@ class Case:
     # ------------------------------------------------------------ creation
     @classmethod
     def create(cls, case_dir: str, case_id: str, investigator: str,
-               description: str = "", organisation: str = "", password: str = "",
-               owner: str = "") -> "Case":
+               description: str = "", organisation: str = "", password: str = "") -> "Case":
         os.makedirs(case_dir, exist_ok=True)
         path = os.path.join(case_dir, CASE_FILE)
         if os.path.exists(path):
@@ -108,7 +101,6 @@ class Case:
             "description": description,
             "created": now_utc(),
             "host": platform.node(),
-            "owner": owner.strip().lower(),   # the Google account allowed to see this case
             "access": _make_access(password),
             "evidence": [],
             "findings": {},
@@ -116,8 +108,7 @@ class Case:
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
         case = cls(case_dir, password)
-        case.log("case_created", {"case_id": case_id, "investigator": investigator,
-                                  "owner": data["owner"]})
+        case.log("case_created", {"case_id": case_id, "investigator": investigator})
         return case
 
     @classmethod

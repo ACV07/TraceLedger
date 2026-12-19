@@ -7,18 +7,10 @@ Run:  python web.py            then open http://127.0.0.1:5000
 The dashboard is meant to run on the examiner's own workstation and binds
 to 127.0.0.1 by default. Evidence paths you enter are paths on that machine.
 
-Access, in two layers:
-  1. Sign-in: the dashboard requires a Google account. Each case records the
-     Google account that created it, and only that account can see it. Other
-     accounts get a "not found" page, so they cannot even learn it exists.
-  2. Password: every case is also password protected. A browser unlocks a
-     case by entering its password once; the server then remembers that case
-     for the browser session. The password itself is never stored in the session.
-Restarting the dashboard clears all unlocked cases and signs everyone out
-unless TRACELEDGER_SECRET is set.
-
-Google sign-in needs two environment variables (see README):
-  GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
+Access: every case is password protected. A browser unlocks a case by
+entering its password once; the server then remembers that case for the
+browser session. The password itself is never stored in the session.
+Restarting the dashboard clears all unlocked cases.
 """
 
 from __future__ import annotations
@@ -33,11 +25,9 @@ import time
 import traceback
 from contextlib import redirect_stdout
 
-from authlib.integrations.flask_client import OAuth
 from flask import (Flask, abort, flash, redirect, render_template_string,
                    request, send_file, session, url_for)
 from markupsafe import Markup
-from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.utils import secure_filename
 
 from forensics import __version__, pipeline, report
@@ -45,8 +35,6 @@ from forensics.case import CASE_FILE, MIN_PASSWORD_LENGTH, AccessDenied, Case
 from forensics.report import MODULE_TITLES, _section_html, _summary
 
 app = Flask(__name__)
-if os.environ.get("VERCEL"):
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 app.secret_key = os.environ.get("TRACELEDGER_SECRET", os.urandom(16).hex())
 _default_cases = "/tmp/cases" if os.environ.get("VERCEL") else "cases"
 app.config["CASES_ROOT"] = os.path.abspath(
@@ -55,21 +43,6 @@ app.config["CASES_ROOT"] = os.path.abspath(
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 ** 3  # 2 GB uploads
 CASE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 FAILED_LOGIN_DELAY = 1.0  # seconds; slows down password guessing
-
-# Google sign-in (OpenID Connect). Registered only when the client ID is set,
-# so the dashboard refuses every request until sign-in is configured.
-app.config["GOOGLE_CLIENT_ID"] = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
-app.config["GOOGLE_CLIENT_SECRET"] = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
-oauth = OAuth(app)
-if app.config["GOOGLE_CLIENT_ID"]:
-    oauth.register(
-        name="google",
-        client_id=app.config["GOOGLE_CLIENT_ID"],
-        client_secret=app.config["GOOGLE_CLIENT_SECRET"],
-        server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
-        client_kwargs={"scope": "openid email profile"},
-    )
-PUBLIC_ENDPOINTS = {"sign_in", "google_login", "auth_callback", "static"}
 
 BASE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -104,8 +77,7 @@ label{font-size:13px;font-weight:600}
 </style></head><body>
 <nav><a class="brand" href="{{ url_for('index') }}">Trace<span>Ledger</span></a>
 <span style="opacity:.7">v{{ version }}</span>
-{% if session.get('user') %}<span style="margin-left:auto;font-size:13px;opacity:.85">{{ session['user'] }}</span>
-<form method="post" action="{{ url_for('sign_out') }}" style="margin:0"><button class="alt" style="padding:4px 10px">Sign out</button></form>{% endif %}</nav>
+</nav>
 <main>
 {% with msgs = get_flashed_messages(with_categories=true) %}{% for cat, m in msgs %}
 <div class="flash {{ cat }}">{{ m }}</div>{% endfor %}{% endwith %}
@@ -130,18 +102,6 @@ INDEX = """
 <label>Repeat the password</label><input type="password" name="password2" required minlength="{{ min_pw }}" autocomplete="new-password">
 <p class="muted" style="margin:0 0 10px">Anyone opening this case in the dashboard needs this password. If you lose it, the case cannot be opened.</p>
 <button>Create case</button></form></div></div>"""
-
-SIGNIN = """
-<h1>Sign in to TraceLedger</h1>
-<div class="card narrow">
-{% if configured %}
-<p>Each case can be seen only by the Google account that created it.</p>
-<a class="btn" href="{{ url_for('google_login') }}">Sign in with Google</a>
-{% else %}
-<p class="fail">Google sign-in is not configured on this server.</p>
-<p class="muted">Set the GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET environment variables, then restart the dashboard.</p>
-{% endif %}
-</div>"""
 
 UNLOCK = """
 <h1>Case {{ cid }} is password protected</h1>
@@ -250,71 +210,11 @@ def case_dir(cid: str) -> str:
     return os.path.join(app.config["CASES_ROOT"], cid)
 
 
-def _current_user() -> str:
-    return session.get("user", "")
-
-
-def _owned_case_dir(cid: str) -> str:
-    """Return the case folder only if the signed-in Google account owns it.
-
-    Anything else answers 404, so other accounts cannot tell the case exists.
-    """
+def _existing_case_dir(cid: str) -> str:
     d = case_dir(cid)
     if not os.path.exists(os.path.join(d, CASE_FILE)):
         abort(404, "case not found")
-    owner = Case.owner_of(d)
-    if not owner or owner != _current_user():
-        abort(404, "case not found")
     return d
-
-
-@app.before_request
-def _require_sign_in():
-    if request.endpoint is None or request.endpoint in PUBLIC_ENDPOINTS:
-        return None
-    if not session.get("user"):
-        return redirect(url_for("sign_in"))
-    return None
-
-
-@app.get("/sign-in")
-def sign_in():
-    if session.get("user"):
-        return redirect(url_for("index"))
-    return page(SIGNIN, "Sign in", configured=bool(app.config["GOOGLE_CLIENT_ID"]))
-
-
-@app.get("/auth/google")
-def google_login():
-    if not app.config["GOOGLE_CLIENT_ID"]:
-        abort(503, "Google sign-in is not configured")
-    return oauth.google.authorize_redirect(url_for("auth_callback", _external=True))
-
-
-@app.get("/auth/callback")
-def auth_callback():
-    if not app.config["GOOGLE_CLIENT_ID"]:
-        abort(503, "Google sign-in is not configured")
-    try:
-        token = oauth.google.authorize_access_token()
-        info = token.get("userinfo") or oauth.google.userinfo(token=token)
-    except Exception:
-        app.logger.debug(traceback.format_exc())
-        flash("Google sign-in failed or was cancelled. Please try again.", "error")
-        return redirect(url_for("sign_in"))
-    email = (info.get("email") or "").strip().lower()
-    if not email or not info.get("email_verified"):
-        flash("Your Google account needs a verified email address to use TraceLedger.", "error")
-        return redirect(url_for("sign_in"))
-    session.clear()  # drop any earlier session, including unlocked cases
-    session["user"] = email
-    return redirect(url_for("index"))
-
-
-@app.post("/sign-out")
-def sign_out():
-    session.clear()
-    return redirect(url_for("sign_in"))
 
 
 def _unlocked() -> list[str]:
@@ -330,8 +230,8 @@ def _mark_locked(cid: str) -> None:
 
 
 def load_case(cid: str) -> Case:
-    """Return the case if the signed-in owner has also unlocked it with its password."""
-    d = _owned_case_dir(cid)
+    """Return the case if this browser has unlocked it; otherwise ask for its password."""
+    d = _existing_case_dir(cid)
     if Case.summary(d)["locked"] and cid not in _unlocked():
         raise NeedsUnlock(cid)
     return Case.open_authorised(d)
@@ -347,12 +247,9 @@ def index():
             if not os.path.isfile(os.path.join(d, CASE_FILE)):
                 continue
             try:
-                owner = Case.owner_of(d)
                 summary = Case.summary(d)
             except (OSError, ValueError, KeyError):
                 continue
-            if not owner or owner != _current_user():
-                continue  # other accounts' cases are not listed at all
             if summary["locked"] and summary["case_id"] not in _unlocked():
                 # Locked cases show only their ID, never investigator or contents
                 cases.append({"case_id": summary["case_id"], "locked": True, "investigator": None,
@@ -376,22 +273,21 @@ def case_new():
         return redirect(url_for("index"))
     try:
         Case.create(case_dir(cid), cid, request.form["investigator"].strip(),
-                    request.form.get("description", ""), request.form.get("org", ""), pw,
-                    owner=_current_user())
+                    request.form.get("description", ""), request.form.get("org", ""), pw)
     except FileExistsError:
         flash(f"Case {cid} already exists", "error")
         return redirect(url_for("index"))
     except ValueError as e:
         flash(str(e), "error")
         return redirect(url_for("index"))
-    _mark_unlocked(cid)  # the creator is already signed in to this case in this browser
+    _mark_unlocked(cid)  # the creator has just entered the password, so the case is open here
     flash(f"Case {cid} created and password protected")
     return redirect(url_for("case_view", cid=cid))
 
 
 @app.route("/case/<cid>/unlock", methods=["GET", "POST"])
 def unlock_form(cid):
-    d = _owned_case_dir(cid)
+    d = _existing_case_dir(cid)
     if not Case.summary(d)["locked"] or cid in _unlocked():
         return redirect(url_for("case_view", cid=cid))
     if request.method == "POST":
@@ -408,7 +304,7 @@ def unlock_form(cid):
 
 @app.post("/case/<cid>/lock")
 def lock_case(cid):
-    _owned_case_dir(cid)
+    _existing_case_dir(cid)
     _mark_locked(cid)
     flash(f"Case {cid} locked")
     return redirect(url_for("index"))
@@ -416,7 +312,7 @@ def lock_case(cid):
 
 @app.post("/case/<cid>/delete")
 def delete_case(cid):
-    d = _owned_case_dir(cid)
+    d = _existing_case_dir(cid)
     # Deleting always needs the password, even in an unlocked browser session
     try:
         case = Case.open(d, request.form.get("password", ""))
@@ -512,7 +408,7 @@ def _pick_path(kind: str) -> str:
 
 @app.post("/case/<cid>/pick")
 def pick(cid):
-    _owned_case_dir(cid)  # only the owner can use the picker for their case
+    _existing_case_dir(cid)  # the case must exist before the picker can be used for it
     kind = "folder" if request.args.get("kind") == "folder" else "file"
     try:
         return {"path": _pick_path(kind)}

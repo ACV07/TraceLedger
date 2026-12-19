@@ -226,58 +226,30 @@ def test_delete_requires_password_and_is_logged(tmp_path):
     assert record["case_id"] == "D1" and "timestamp" in record
 
 
-OWNER = "examiner.one@example.com"
-OTHER = "someone.else@example.com"
-
-
-def _sign_in(client, email):
-    """Simulate a completed Google sign-in for this browser session."""
-    with client.session_transaction() as s:
-        s["user"] = email
-
-
-def test_web_google_account_isolation_and_delete(evidence, tmp_path, monkeypatch):
+def test_web_password_protection_and_delete(evidence, tmp_path, monkeypatch):
     import web
     web.app.config.update(TESTING=True, CASES_ROOT=str(tmp_path / "cases"))
     monkeypatch.setattr(web.time, "sleep", lambda *_: None)  # skip the failed-login delay in tests
-
-    # Signed-out visitors are sent to the sign-in page and see nothing
-    anon = web.app.test_client()
-    r = anon.get("/")
-    assert r.status_code == 302 and "/sign-in" in r.location
-    assert anon.post("/case/new", data={"case_id": "W1"}).status_code == 302
-    assert not (tmp_path / "cases" / "W1").exists()
-
-    # The owner creates a case; it is recorded against their Google account
     owner = web.app.test_client()
-    _sign_in(owner, OWNER)
     r = owner.post("/case/new", data={"case_id": "W1", "investigator": "Tester",
                                       "password": PW, "password2": PW})
     assert r.status_code == 302
-    assert Case.owner_of(str(tmp_path / "cases" / "W1")) == OWNER
     r = owner.post("/case/W1/run", data={"module": "signatures", "path": evidence["dir"]}, follow_redirects=True)
     assert b"2 suspicious" in r.data
 
-    # A different Google account sees neither the case nor its details
-    other = web.app.test_client()
-    _sign_in(other, OTHER)
-    listing = other.get("/").data
-    assert b"W1" not in listing and b"Tester" not in listing
-    assert other.get("/case/W1").status_code == 404
-    assert other.get("/case/W1/report/html").status_code == 404
-    assert other.post("/case/W1/unlock", data={"password": PW}).status_code == 404
-    assert other.post("/case/W1/run", data={"module": "signatures", "path": evidence["dir"]}).status_code == 404
-    assert other.post("/case/W1/delete", data={"password": PW, "confirm_id": "W1"}).status_code == 404
-    assert (tmp_path / "cases" / "W1").exists()
-
-    # The same Google account in a fresh browser still needs the case password
-    fresh = web.app.test_client()
-    _sign_in(fresh, OWNER)
-    r = fresh.get("/case/W1", follow_redirects=True)
+    # A different browser (no session) sees the case ID only, never details
+    stranger = web.app.test_client()
+    listing = stranger.get("/").data
+    assert b"W1" in listing and b"Tester" not in listing
+    r = stranger.get("/case/W1", follow_redirects=True)
     assert b"password protected" in r.data and b"2 suspicious" not in r.data
-    r = fresh.post("/case/W1/unlock", data={"password": "wrong wrong wrong"}, follow_redirects=True)
+    assert stranger.get("/case/W1/report/html").status_code == 302
+    assert stranger.post("/case/W1/run", data={"module": "signatures", "path": evidence["dir"]}).status_code == 302
+
+    # Wrong password is refused; right password unlocks
+    r = stranger.post("/case/W1/unlock", data={"password": "wrong wrong wrong"}, follow_redirects=True)
     assert b"Wrong password" in r.data
-    r = fresh.post("/case/W1/unlock", data={"password": PW}, follow_redirects=True)
+    r = stranger.post("/case/W1/unlock", data={"password": PW}, follow_redirects=True)
     assert b"Executive summary" in r.data and b"signature/extension mismatch" in r.data
 
     # Delete needs the password and the typed case ID
@@ -292,27 +264,11 @@ def test_web_google_account_isolation_and_delete(evidence, tmp_path, monkeypatch
     assert b"W1" in (tmp_path / "cases" / "deletions.log").read_bytes()
 
 
-def test_sign_in_page_when_not_configured(tmp_path):
-    import web
-    web.app.config.update(TESTING=True, CASES_ROOT=str(tmp_path / "cases"), GOOGLE_CLIENT_ID="")
-    r = web.app.test_client().get("/sign-in")
-    assert b"not configured" in r.data and b"Sign in with Google" not in r.data
-    assert web.app.test_client().get("/auth/google").status_code == 503
-
-
-def test_browse_button_only_for_case_owner(tmp_path, monkeypatch):
+def test_browse_route_for_existing_case(tmp_path, monkeypatch):
     import web
     web.app.config.update(TESTING=True, CASES_ROOT=str(tmp_path / "cases"))
-    Case.create(str(tmp_path / "cases" / "B1"), "B1", "Tester", password=PW, owner=OWNER)
-    monkeypatch.setattr(web, "_pick_path", lambda kind: f"C:\\Evidence\\{kind}")
-
-    anon = web.app.test_client()
-    assert anon.post("/case/B1/pick?kind=folder").status_code == 302  # must sign in first
-
-    other = web.app.test_client()
-    _sign_in(other, OTHER)
-    assert other.post("/case/B1/pick?kind=folder").status_code == 404
-
-    owner = web.app.test_client()
-    _sign_in(owner, OWNER)
-    assert owner.post("/case/B1/pick?kind=folder").get_json() == {"path": "C:\\Evidence\\folder"}
+    Case.create(str(tmp_path / "cases" / "B1"), "B1", "Tester", password=PW)
+    monkeypatch.setattr(web, "_pick_path", lambda kind: f"C:/Evidence/{kind}")
+    c = web.app.test_client()
+    assert c.post("/case/B1/pick?kind=folder").get_json() == {"path": "C:/Evidence/folder"}
+    assert c.post("/case/NOPE/pick?kind=folder").status_code == 404
