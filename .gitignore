@@ -17,3 +17,7 @@ venv/
 *.zip
 *.pdf
 report_*.html
+
+# Secrets / local environment variables
+.env
+.env.*

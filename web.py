@@ -26,16 +26,37 @@ import time
 import traceback
 from contextlib import redirect_stdout
 
+from authlib.integrations.flask_client import OAuth
 from flask import (Flask, abort, flash, redirect, render_template_string,
                    request, send_file, session, url_for)
 from markupsafe import Markup
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.utils import secure_filename
 
-from forensics import __version__, pipeline, report
+from forensics import __version__, mailcode, pipeline, report
 from forensics.case import CASE_FILE, MIN_PASSWORD_LENGTH, AccessDenied, Case
 from forensics.report import MODULE_TITLES, _section_html, _summary
 
+
+def _load_dotenv() -> None:
+    """Load key=value pairs from a local .env file without overriding existing env vars."""
+    env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if not os.path.isfile(env_path):
+        return
+    with open(env_path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
+
 app = Flask(__name__)
+if os.environ.get("VERCEL"):
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 app.secret_key = os.environ.get("TRACELEDGER_SECRET", os.urandom(16).hex())
 _default_cases = "/tmp/cases" if os.environ.get("VERCEL") else "cases"
 app.config["CASES_ROOT"] = os.path.abspath(
@@ -44,6 +65,20 @@ app.config["CASES_ROOT"] = os.path.abspath(
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 ** 3  # 2 GB uploads
 CASE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 FAILED_LOGIN_DELAY = 1.0  # seconds; slows down password guessing
+
+# Google sign-in. Registered only when GOOGLE_CLIENT_ID is set.
+app.config["GOOGLE_CLIENT_ID"] = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+app.config["GOOGLE_CLIENT_SECRET"] = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+oauth = OAuth(app)
+if app.config["GOOGLE_CLIENT_ID"]:
+    oauth.register(
+        name="google",
+        client_id=app.config["GOOGLE_CLIENT_ID"],
+        client_secret=app.config["GOOGLE_CLIENT_SECRET"],
+        server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+        client_kwargs={"scope": "openid email profile"},
+    )
+PUBLIC_ENDPOINTS = {"sign_in", "google_login", "auth_callback", "static"}
 
 BASE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -75,9 +110,35 @@ th{background:#eef1f5;position:sticky;top:0;word-break:normal;white-space:nowrap
 .pill{display:inline-block;background:#eef1f5;border-radius:999px;padding:3px 10px;margin:2px;font-size:12px;text-decoration:none;color:#14213d}
 label{font-size:13px;font-weight:600}
 .narrow{max-width:460px}
-</style></head><body>
+/* Clean ledger theme */
+body{background:#f8fafc;font-family:"IBM Plex Sans",Segoe UI,Helvetica,Arial,sans-serif;color:#14213d}
+nav{background:#fff;color:#14213d;border-bottom:1px solid #e2e8f0;padding:14px 32px}
+nav a{color:#14213d}
+nav .brand{font-family:Manrope,system-ui,sans-serif;font-weight:800;font-size:19px}
+nav .brand span{color:#fca311}
+main{max-width:1280px}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 1px 2px rgba(20,33,61,.04)}
+.card.danger{border-color:#f3b8b8}
+h1,h2{font-family:Manrope,system-ui,sans-serif;font-weight:800;color:#14213d}
+h2{font-size:17px}
+button,.btn{background:#14213d;border-radius:8px}
+button.alt,.btn.alt{background:#fca311;color:#14213d}
+.stat{background:#fff;border:1px solid #e2e8f0;border-left:4px solid #fca311;border-radius:10px}
+.stat b{font-family:Manrope,system-ui,sans-serif;font-weight:800}
+th{background:#f1f5f9;color:#475569}
+th,td{border-color:#e2e8f0}
+.pill{background:#f1f5f9;color:#14213d}
+input,select,textarea{border-color:#cbd5e1;border-radius:8px}
+input:focus,select:focus,textarea:focus{outline:2px solid #fca311;outline-offset:1px}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+</head><body>
 <nav><a class="brand" href="{{ url_for('index') }}">Trace<span>Ledger</span></a>
 <span style="opacity:.7">v{{ version }}</span>
+{% if session.get('user') %}<span style="margin-left:auto;font-size:13px;opacity:.85">{{ session['user'] }}</span>
+<form method="post" action="{{ url_for('sign_out') }}" style="margin:0"><button class="alt" style="padding:4px 10px">Sign out</button></form>{% endif %}
 </nav>
 <main>
 {% with msgs = get_flashed_messages(with_categories=true) %}{% for cat, m in msgs %}
@@ -104,12 +165,60 @@ INDEX = """
 <p class="muted" style="margin:0 0 10px">Anyone opening this case in the dashboard needs this password. If you lose it, the case cannot be opened.</p>
 <button>Create case</button></form></div></div>"""
 
+SIGNIN = """
+<div class="signin">
+<div class="signin-card">
+<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fca311" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+<h1>Welcome to TraceLedger</h1>
+{% if configured %}
+<p class="lead">Sign in to open your cases.</p>
+<a class="google-btn" href="{{ url_for('google_login') }}">
+<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.7 2.4 30.2 0 24 0 14.6 0 6.5 5.4 2.6 13.3l7.8 6C12.3 13.5 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4 7.1-10 7.1-17.5z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-2.9-.8-4.7s.3-3.3.8-4.7l-7.8-6C.9 16.5 0 20.1 0 24s.9 7.5 2.6 10.7l7.8-6z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.3 0-11.7-4.2-13.6-9.8l-7.8 6C6.5 42.6 14.6 48 24 48z"/></svg>
+Sign in with Google</a>
+<ul class="points">
+<li>You see only the cases you created with this Google account.</li>
+<li>Each case is also protected by its own password.</li>
+<li>Deleting a case needs a code sent to your email.</li>
+</ul>
+<p class="note">Your case files stay on this computer.</p>
+{% else %}
+<p class="fail">Google sign-in is not configured on this server.</p>
+<p class="muted">Set the GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET environment variables, then restart the dashboard.</p>
+{% endif %}
+</div>
+</div>
+<style>
+.signin{display:flex;justify-content:center;padding:36px 12px}
+.signin-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:36px 32px 28px;max-width:440px;width:100%;text-align:center;box-shadow:0 8px 28px rgba(20,33,61,.08)}
+.signin h1{font-size:24px;margin:14px 0 8px}
+.lead{color:#555;margin:0 0 24px;font-size:15px}
+.google-btn{display:inline-flex;align-items:center;gap:12px;background:#fff;color:#1d2433;border:1px solid #c7ccd4;border-radius:8px;padding:11px 22px;font-weight:600;font-size:15px;text-decoration:none;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.google-btn:hover{background:#f7f8fa;border-color:#aab1bc}
+.points{text-align:left;color:#444;font-size:14px;line-height:1.6;margin:28px 0 0;padding-left:20px}
+.points li{margin-bottom:6px}
+.note{color:#777;font-size:12px;margin:22px 0 0}
+</style>"""
+
+RECOVER = """
+<h1>Recover case {{ cid }}</h1>
+<div class="card narrow">
+<p>Ask for a code to be emailed to you, then enter it below with a new case password. The evidence and findings stay the same.</p>
+<form method="post" action="{{ url_for('send_code', cid=cid) }}" style="margin-bottom:14px"><input type="hidden" name="purpose" value="recover"><button class="alt">Email me a code</button></form>
+<form method="post">
+<label>Code from your email (6 digits)</label><input name="code" required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code">
+<label>New case password (at least {{ min_pw }} characters)</label><input type="password" name="password" required minlength="{{ min_pw }}" autocomplete="new-password">
+<label>Repeat the new password</label><input type="password" name="password2" required minlength="{{ min_pw }}" autocomplete="new-password">
+<button class="alt">Set new password</button></form>
+<p class="muted" style="margin-top:12px"><a href="{{ url_for('unlock_form', cid=cid) }}">Back</a></p>
+</div>"""
+
 UNLOCK = """
 <h1>Case {{ cid }} is password protected</h1>
 <div class="card narrow"><form method="post">
 <label>Case password</label><input type="password" name="password" required autofocus autocomplete="current-password">
 <button>Unlock</button></form>
-<p class="muted" style="margin-top:12px">Enter the password chosen when this case was created.</p></div>"""
+<p class="muted" style="margin-top:12px">Enter the password chosen when this case was created.</p>
+<p style="margin-top:8px"><a href="{{ url_for('recover', cid=cid) }}">Forgot the password? Recover it with a code sent to your email</a></p></div>"""
 
 CASE = """
 <h1>Case {{ d.case_id }} <span class="muted" style="font-size:14px">· {{ d.investigator }} · opened {{ d.created }}</span></h1>
@@ -179,10 +288,12 @@ CASE = """
 
 <div class="card danger"><h2>Delete this case</h2>
 <p>This permanently deletes the case folder: evidence copies, findings, reports and the audit log. A record of the deletion is kept in <code>deletions.log</code> in the cases folder. It cannot be undone.</p>
+<form method="post" action="{{ url_for('send_code', cid=d.case_id) }}" style="margin-bottom:14px"><input type="hidden" name="purpose" value="delete"><button class="alt">Email me a code</button></form>
 <form method="post" action="{{ url_for('delete_case', cid=d.case_id) }}" class="narrow"
       onsubmit="return confirm('Permanently delete case {{ d.case_id }}? This cannot be undone.')">
 <label>Case password</label><input type="password" name="password" required autocomplete="current-password">
 <label>Type the case ID <b>{{ d.case_id }}</b> to confirm</label><input name="confirm_id" required autocomplete="off">
+<label>Code from your email (6 digits)</label><input name="code" required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code">
 <button class="danger">Delete case permanently</button></form></div>
 <script>
 async function pick(btn, inputId, kind) {
@@ -255,11 +366,77 @@ def case_dir(cid: str) -> str:
     return os.path.join(app.config["CASES_ROOT"], cid)
 
 
-def _existing_case_dir(cid: str) -> str:
+def _current_user() -> str:
+    return session.get("user", "")
+
+
+def _current_sub() -> str:
+    return session.get("sub", "")
+
+
+def _owned_case_dir(cid: str) -> str:
+    """Return the case folder only if the signed-in Google account owns it.
+
+    Anything else answers 404, so other accounts cannot tell the case exists.
+    """
     d = case_dir(cid)
     if not os.path.exists(os.path.join(d, CASE_FILE)):
         abort(404, "case not found")
+    owner = Case.owner_of(d)
+    if not owner or owner != _current_sub():
+        abort(404, "case not found")
     return d
+
+
+@app.before_request
+def _require_sign_in():
+    if request.endpoint is None or request.endpoint in PUBLIC_ENDPOINTS:
+        return None
+    if not session.get("sub"):
+        return redirect(url_for("sign_in"))
+    return None
+
+
+@app.get("/sign-in")
+def sign_in():
+    if session.get("sub"):
+        return redirect(url_for("index"))
+    return page(SIGNIN, "Sign in", configured=bool(app.config["GOOGLE_CLIENT_ID"]))
+
+
+@app.get("/auth/google")
+def google_login():
+    if not app.config["GOOGLE_CLIENT_ID"]:
+        abort(503, "Google sign-in is not configured")
+    return oauth.google.authorize_redirect(url_for("auth_callback", _external=True))
+
+
+@app.get("/auth/callback")
+def auth_callback():
+    if not app.config["GOOGLE_CLIENT_ID"]:
+        abort(503, "Google sign-in is not configured")
+    try:
+        token = oauth.google.authorize_access_token()
+        info = token.get("userinfo") or oauth.google.userinfo(token=token)
+    except Exception:
+        print("Google sign-in error:\n" + traceback.format_exc(), flush=True)  # shown in the PowerShell window
+        flash("Google sign-in failed or was cancelled. Please try again.", "error")
+        return redirect(url_for("sign_in"))
+    email = (info.get("email") or "").strip().lower()
+    sub = str(info.get("sub") or "")
+    if not sub or not email or not info.get("email_verified"):
+        flash("Your Google account needs a verified email address to use TraceLedger.", "error")
+        return redirect(url_for("sign_in"))
+    session.clear()  # drop any earlier session, including unlocked cases
+    session["sub"] = sub      # stable Google account ID, used for ownership
+    session["user"] = email   # shown in the header
+    return redirect(url_for("index"))
+
+
+@app.post("/sign-out")
+def sign_out():
+    session.clear()
+    return redirect(url_for("sign_in"))
 
 
 def _unlocked() -> list[str]:
@@ -276,7 +453,7 @@ def _mark_locked(cid: str) -> None:
 
 def load_case(cid: str) -> Case:
     """Return the case if this browser has unlocked it; otherwise ask for its password."""
-    d = _existing_case_dir(cid)
+    d = _owned_case_dir(cid)
     if Case.summary(d)["locked"] and cid not in _unlocked():
         raise NeedsUnlock(cid)
     return Case.open_authorised(d)
@@ -292,9 +469,12 @@ def index():
             if not os.path.isfile(os.path.join(d, CASE_FILE)):
                 continue
             try:
+                owner = Case.owner_of(d)
                 summary = Case.summary(d)
             except (OSError, ValueError, KeyError):
                 continue
+            if not owner or owner != _current_sub():
+                continue  # other accounts' cases are not listed at all
             if summary["locked"] and summary["case_id"] not in _unlocked():
                 # Locked cases show only their ID, never investigator or contents
                 cases.append({"case_id": summary["case_id"], "locked": True, "investigator": None,
@@ -318,7 +498,8 @@ def case_new():
         return redirect(url_for("index"))
     try:
         Case.create(case_dir(cid), cid, request.form["investigator"].strip(),
-                    request.form.get("description", ""), request.form.get("org", ""), pw)
+                    request.form.get("description", ""), request.form.get("org", ""), pw,
+                    owner=_current_sub())
     except FileExistsError:
         flash(f"Case {cid} already exists", "error")
         return redirect(url_for("index"))
@@ -332,7 +513,7 @@ def case_new():
 
 @app.route("/case/<cid>/unlock", methods=["GET", "POST"])
 def unlock_form(cid):
-    d = _existing_case_dir(cid)
+    d = _owned_case_dir(cid)
     if not Case.summary(d)["locked"] or cid in _unlocked():
         return redirect(url_for("case_view", cid=cid))
     if request.method == "POST":
@@ -347,9 +528,66 @@ def unlock_form(cid):
     return page(UNLOCK, "Unlock", cid=cid)
 
 
+def _back_url(cid: str, purpose: str) -> str:
+    return url_for("recover", cid=cid) if purpose == "recover" else url_for("case_view", cid=cid)
+
+
+def _check_mail_code(cid: str, purpose: str, typed: str) -> tuple[bool, str]:
+    record = session.get("mail_code")
+    ok, message = mailcode.verify(record, purpose, cid, typed, time.time())
+    if record is not None:
+        session["mail_code"] = record  # keeps the attempt count
+    if ok:
+        session.pop("mail_code", None)
+    return ok, message
+
+
+@app.post("/case/<cid>/send-code")
+def send_code(cid):
+    _owned_case_dir(cid)
+    purpose = "recover" if request.form.get("purpose") == "recover" else "delete"
+    now = time.time()
+    last = session.get("mail_code") or {}
+    if last.get("cid") == cid and now - last.get("sent_at", 0) < mailcode.RESEND_SECONDS:
+        flash("Wait a minute before asking for another code.", "error")
+        return redirect(_back_url(cid, purpose))
+    code, record = mailcode.new_record(purpose, cid, now)
+    try:
+        mailcode.send_code(_current_user(), code, purpose, cid)
+    except mailcode.MailError as e:
+        flash(str(e), "error")
+        return redirect(_back_url(cid, purpose))
+    session["mail_code"] = record
+    flash(f"We emailed a 6-digit code to {_current_user()}. It works for 5 minutes. It may take a minute to arrive. Check your inbox and your spam or junk folder.")
+    return redirect(_back_url(cid, purpose))
+
+
+@app.route("/case/<cid>/recover", methods=["GET", "POST"])
+def recover(cid):
+    d = _owned_case_dir(cid)
+    if request.method == "POST":
+        pw, pw2 = request.form.get("password", ""), request.form.get("password2", "")
+        if pw != pw2:
+            flash("The two passwords do not match.", "error")
+            return redirect(url_for("recover", cid=cid))
+        if len(pw) < MIN_PASSWORD_LENGTH:
+            flash(f"The new password must be at least {MIN_PASSWORD_LENGTH} characters.", "error")
+            return redirect(url_for("recover", cid=cid))
+        ok, message = _check_mail_code(cid, "recover", request.form.get("code", ""))
+        if not ok:
+            time.sleep(FAILED_LOGIN_DELAY)
+            flash(message, "error")
+            return redirect(url_for("recover", cid=cid))
+        Case.open_authorised(d).set_password(pw)
+        _mark_unlocked(cid)
+        flash(f"Case {cid} has a new password.")
+        return redirect(url_for("case_view", cid=cid))
+    return page(RECOVER, "Recover", cid=cid, min_pw=MIN_PASSWORD_LENGTH)
+
+
 @app.post("/case/<cid>/lock")
 def lock_case(cid):
-    _existing_case_dir(cid)
+    _owned_case_dir(cid)
     _mark_locked(cid)
     flash(f"Case {cid} locked")
     return redirect(url_for("index"))
@@ -357,7 +595,7 @@ def lock_case(cid):
 
 @app.post("/case/<cid>/delete")
 def delete_case(cid):
-    d = _existing_case_dir(cid)
+    d = _owned_case_dir(cid)
     # Deleting always needs the password, even in an unlocked browser session
     try:
         case = Case.open(d, request.form.get("password", ""))
@@ -367,6 +605,11 @@ def delete_case(cid):
         return redirect(url_for("case_view", cid=cid))
     if request.form.get("confirm_id", "").strip() != cid:
         flash("The typed case ID did not match. The case was not deleted.", "error")
+        return redirect(url_for("case_view", cid=cid))
+    ok, message = _check_mail_code(cid, "delete", request.form.get("code", ""))
+    if not ok:
+        time.sleep(FAILED_LOGIN_DELAY)
+        flash(f"{message} The case was not deleted.", "error")
         return redirect(url_for("case_view", cid=cid))
     case.delete()
     _mark_locked(cid)
@@ -483,7 +726,7 @@ def _pick_path(kind: str) -> str:
 
 @app.post("/case/<cid>/pick")
 def pick(cid):
-    _existing_case_dir(cid)  # the case must exist before the picker can be used for it
+    _owned_case_dir(cid)  # the case must exist before the picker can be used for it
     kind = "folder" if request.args.get("kind") == "folder" else "file"
     try:
         return {"path": _pick_path(kind)}

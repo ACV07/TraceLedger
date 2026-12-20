@@ -226,52 +226,166 @@ def test_delete_requires_password_and_is_logged(tmp_path):
     assert record["case_id"] == "D1" and "timestamp" in record
 
 
-def test_web_password_protection_and_delete(evidence, tmp_path, monkeypatch):
+OWNER_SUB = "100000000000000000001"
+OTHER_SUB = "100000000000000000002"
+
+
+def _sign_in(client, sub, email):
+    """Simulate a completed Google sign-in for this browser session."""
+    with client.session_transaction() as s:
+        s["sub"] = sub
+        s["user"] = email
+
+
+def _capture_mail(monkeypatch):
+    """Replace real email sending: the captured codes are the ones the examiner would receive."""
+    from forensics import mailcode
+    sent = []
+    monkeypatch.setattr(mailcode, "send_code", lambda to, code, purpose, cid: sent.append(code))
+    return sent
+
+
+def test_web_google_account_isolation_and_delete(evidence, tmp_path, monkeypatch):
     import web
     web.app.config.update(TESTING=True, CASES_ROOT=str(tmp_path / "cases"))
-    monkeypatch.setattr(web.time, "sleep", lambda *_: None)  # skip the failed-login delay in tests
+    monkeypatch.setattr(web.time, "sleep", lambda *_: None)
+    sent = _capture_mail(monkeypatch)
+
+    anon = web.app.test_client()
+    r = anon.get("/")
+    assert r.status_code == 302 and "/sign-in" in r.location
+    assert anon.post("/case/new", data={"case_id": "W1"}).status_code == 302
+    assert not (tmp_path / "cases" / "W1").exists()
+
     owner = web.app.test_client()
+    _sign_in(owner, OWNER_SUB, "examiner.one@example.com")
     r = owner.post("/case/new", data={"case_id": "W1", "investigator": "Tester",
                                       "password": PW, "password2": PW})
     assert r.status_code == 302
+    assert Case.owner_of(str(tmp_path / "cases" / "W1")) == OWNER_SUB
     r = owner.post("/case/W1/run", data={"module": "signatures", "path": evidence["dir"]}, follow_redirects=True)
     assert b"2 suspicious" in r.data
 
-    # A different browser (no session) sees the case ID only, never details
-    stranger = web.app.test_client()
-    listing = stranger.get("/").data
-    assert b"W1" in listing and b"Tester" not in listing
-    r = stranger.get("/case/W1", follow_redirects=True)
-    assert b"password protected" in r.data and b"2 suspicious" not in r.data
-    assert stranger.get("/case/W1/report/html").status_code == 302
-    assert stranger.post("/case/W1/run", data={"module": "signatures", "path": evidence["dir"]}).status_code == 302
+    other = web.app.test_client()
+    _sign_in(other, OTHER_SUB, "someone.else@example.com")
+    listing = other.get("/").data
+    assert b"W1" not in listing and b"Tester" not in listing
+    assert other.get("/case/W1").status_code == 404
+    assert other.get("/case/W1/report/html").status_code == 404
+    assert other.post("/case/W1/unlock", data={"password": PW}).status_code == 404
+    assert other.post("/case/W1/run", data={"module": "signatures", "path": evidence["dir"]}).status_code == 404
+    assert other.post("/case/W1/send-code", data={"purpose": "delete"}).status_code == 404
+    assert other.post("/case/W1/delete", data={"password": PW, "confirm_id": "W1"}).status_code == 404
+    assert (tmp_path / "cases" / "W1").exists()
 
-    # Wrong password is refused; right password unlocks
-    r = stranger.post("/case/W1/unlock", data={"password": "wrong wrong wrong"}, follow_redirects=True)
+    fresh = web.app.test_client()
+    _sign_in(fresh, OWNER_SUB, "examiner.one@example.com")
+    r = fresh.get("/case/W1", follow_redirects=True)
+    assert b"password protected" in r.data and b"2 suspicious" not in r.data
+    r = fresh.post("/case/W1/unlock", data={"password": "wrong wrong wrong"}, follow_redirects=True)
     assert b"Wrong password" in r.data
-    r = stranger.post("/case/W1/unlock", data={"password": PW}, follow_redirects=True)
+    r = fresh.post("/case/W1/unlock", data={"password": PW}, follow_redirects=True)
     assert b"Executive summary" in r.data and b"signature/extension mismatch" in r.data
 
-    # Delete needs the password and the typed case ID
-    assert owner.post("/case/W1/delete", data={"password": "nope", "confirm_id": "W1"},
+    # Deleting: password, typed case ID, then the emailed code
+    owner.post("/case/W1/send-code", data={"purpose": "delete"})
+    assert sent, "a code should have been emailed"
+    assert owner.post("/case/W1/delete", data={"password": "nope", "confirm_id": "W1", "code": sent[-1]},
                       follow_redirects=True).status_code == 200
     assert os.path.isdir(tmp_path / "cases" / "W1")
-    owner.post("/case/W1/delete", data={"password": PW, "confirm_id": "w1 typo"})
+    owner.post("/case/W1/delete", data={"password": PW, "confirm_id": "w1 typo", "code": sent[-1]})
     assert os.path.isdir(tmp_path / "cases" / "W1")
-    owner.post("/case/W1/delete", data={"password": PW, "confirm_id": "W1"})
+    owner.post("/case/W1/delete", data={"password": PW, "confirm_id": "W1", "code": "000000"})
+    assert os.path.isdir(tmp_path / "cases" / "W1")  # wrong code refused
+    owner.post("/case/W1/delete", data={"password": PW, "confirm_id": "W1", "code": sent[-1]})
     assert not os.path.exists(tmp_path / "cases" / "W1")
     assert b'href="/case/W1"' not in owner.get("/").data
     assert b"W1" in (tmp_path / "cases" / "deletions.log").read_bytes()
 
 
-def test_browse_route_for_existing_case(tmp_path, monkeypatch):
+def test_sign_in_page_when_not_configured(tmp_path):
+    import web
+    web.app.config.update(TESTING=True, CASES_ROOT=str(tmp_path / "cases"), GOOGLE_CLIENT_ID="")
+    r = web.app.test_client().get("/sign-in")
+    assert b"not configured" in r.data and b"Sign in with Google" not in r.data
+    assert web.app.test_client().get("/auth/google").status_code == 503
+
+
+def test_browse_route_only_for_owner(tmp_path, monkeypatch):
     import web
     web.app.config.update(TESTING=True, CASES_ROOT=str(tmp_path / "cases"))
-    Case.create(str(tmp_path / "cases" / "B1"), "B1", "Tester", password=PW)
+    Case.create(str(tmp_path / "cases" / "B1"), "B1", "Tester", password=PW, owner=OWNER_SUB)
     monkeypatch.setattr(web, "_pick_path", lambda kind: f"C:/Evidence/{kind}")
-    c = web.app.test_client()
-    assert c.post("/case/B1/pick?kind=folder").get_json() == {"path": "C:/Evidence/folder"}
-    assert c.post("/case/NOPE/pick?kind=folder").status_code == 404
+    assert web.app.test_client().post("/case/B1/pick?kind=folder").status_code == 302
+    other = web.app.test_client()
+    _sign_in(other, OTHER_SUB, "someone.else@example.com")
+    assert other.post("/case/B1/pick?kind=folder").status_code == 404
+    owner = web.app.test_client()
+    _sign_in(owner, OWNER_SUB, "examiner.one@example.com")
+    assert owner.post("/case/B1/pick?kind=folder").get_json() == {"path": "C:/Evidence/folder"}
+
+
+def test_email_code_expires_locks_and_works_once():
+    from forensics import mailcode
+    now = 1_800_000_000.0
+    code, rec = mailcode.new_record("delete", "C1", now)
+    wrong = f"{(int(code) + 1) % 1_000_000:06d}"
+    assert not mailcode.verify(rec, "recover", "C1", code, now)[0]        # wrong purpose
+    for _ in range(5):
+        assert not mailcode.verify(rec, "delete", "C1", wrong, now)[0]
+    ok, msg = mailcode.verify(rec, "delete", "C1", code, now)          # sixth try refused
+    assert not ok and "Too many" in msg
+
+    code, rec = mailcode.new_record("delete", "C1", now)
+    assert mailcode.verify(rec, "delete", "C1", code, now)[0]
+    ok, msg = mailcode.verify(rec, "delete", "C1", code, now + 1)      # same code twice
+    assert not ok and "already used" in msg
+
+    code, rec = mailcode.new_record("delete", "C1", now)
+    ok, msg = mailcode.verify(rec, "delete", "C1", code, now + 301)    # after five minutes
+    assert not ok and "expired" in msg
+
+
+def test_recovery_resets_case_password_with_emailed_code(tmp_path, monkeypatch):
+    import web
+    web.app.config.update(TESTING=True, CASES_ROOT=str(tmp_path / "cases"))
+    monkeypatch.setattr(web.time, "sleep", lambda *_: None)
+    sent = _capture_mail(monkeypatch)
+    Case.create(str(tmp_path / "cases" / "R1"), "R1", "Tester", password=PW, owner=OWNER_SUB)
+    owner = web.app.test_client()
+    _sign_in(owner, OWNER_SUB, "examiner.one@example.com")
+    r = owner.post("/case/R1/send-code", data={"purpose": "recover"}, follow_redirects=True)
+    assert b"emailed a 6-digit code" in r.data and sent
+    new = "a brand new password"
+    r = owner.post("/case/R1/recover", data={"code": "000000", "password": new, "password2": new},
+                   follow_redirects=True)
+    assert b"That code is wrong" in r.data
+    r = owner.post("/case/R1/recover", data={"code": sent[-1], "password": new, "password2": "x"},
+                   follow_redirects=True)
+    assert b"do not match" in r.data
+    r = owner.post("/case/R1/recover", data={"code": sent[-1], "password": new, "password2": new},
+                   follow_redirects=True)
+    assert b"has a new password" in r.data
+
+    fresh = web.app.test_client()
+    _sign_in(fresh, OWNER_SUB, "examiner.one@example.com")
+    assert b"Wrong password" in fresh.post("/case/R1/unlock", data={"password": PW}, follow_redirects=True).data
+    assert b"Executive summary" in fresh.post("/case/R1/unlock", data={"password": new}, follow_redirects=True).data
+
+
+def test_send_code_needs_mail_settings_and_owner(tmp_path, monkeypatch):
+    import web
+    monkeypatch.delenv("TRACELEDGER_MAIL_USER", raising=False)
+    monkeypatch.delenv("TRACELEDGER_MAIL_APP_PASSWORD", raising=False)
+    web.app.config.update(TESTING=True, CASES_ROOT=str(tmp_path / "cases"))
+    Case.create(str(tmp_path / "cases" / "M1"), "M1", "Tester", password=PW, owner=OWNER_SUB)
+    owner = web.app.test_client()
+    _sign_in(owner, OWNER_SUB, "examiner.one@example.com")
+    r = owner.post("/case/M1/send-code", data={"purpose": "delete"}, follow_redirects=True)
+    assert b"not set up" in r.data
+    other = web.app.test_client()
+    _sign_in(other, OTHER_SUB, "someone.else@example.com")
+    assert other.post("/case/M1/send-code", data={"purpose": "delete"}).status_code == 404
 
 
 def test_hosted_browser_picker_and_relative_evidence(tmp_path, monkeypatch):
@@ -280,6 +394,7 @@ def test_hosted_browser_picker_and_relative_evidence(tmp_path, monkeypatch):
     web.app.config.update(TESTING=True, CASES_ROOT=str(tmp_path / "cases"))
     monkeypatch.setenv("VERCEL", "1")
     c = web.app.test_client()
+    _sign_in(c, OWNER_SUB, "examiner.one@example.com")
     c.post("/case/new", data={"case_id": "V1", "investigator": "Tester",
                               "password": PW, "password2": PW})
     page_html = c.get("/case/V1").get_data(as_text=True)
@@ -291,7 +406,6 @@ def test_hosted_browser_picker_and_relative_evidence(tmp_path, monkeypatch):
     assert "_tkinter" not in err
     assert "Upload evidence" in err
 
-    # Single-file upload directly via /run (as selected by Browse file…)
     r = c.post("/case/V1/run", data={
         "module": "hash",
         "path": "sample.txt",
@@ -299,7 +413,6 @@ def test_hosted_browser_picker_and_relative_evidence(tmp_path, monkeypatch):
     }, content_type="multipart/form-data", follow_redirects=True)
     assert b"1 file(s) hashed" in r.data
 
-    # Folder upload directly via /run (as selected by Browse folder…)
     r = c.post("/case/V1/run", data={
         "module": "scan",
         "path": "folder (2 files)",
@@ -310,6 +423,5 @@ def test_hosted_browser_picker_and_relative_evidence(tmp_path, monkeypatch):
     }, content_type="multipart/form-data", follow_redirects=True)
     assert b"Scan complete" in r.data
 
-    # Relative "evidence" path resolves to the case's evidence folder
     r = c.post("/case/V1/run", data={"module": "hash", "path": "evidence"}, follow_redirects=True)
     assert b"hashed and registered" in r.data
